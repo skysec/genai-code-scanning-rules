@@ -1,0 +1,155 @@
+rules:
+  - id: mcp-p1-external-communication-capability-python
+    languages: [python]
+    severity: INFO
+    message: MCP tool has external communication capability (Principle 1).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 1 - Unbounded External Communication"
+      confidence: HIGH
+      impact: External communication primitives can enable data exfiltration and inbound malicious content.
+      likelihood: MEDIUM
+      cwe: ["CWE-201", "CWE-319"]
+      owasp: ["A10:2021-SSRF"]
+      references:
+        - https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    patterns:
+      - pattern-inside: |
+          @$MCP.tool(...)
+          def $TOOL(...):
+            ...
+      - pattern-either:
+          - patterns:
+              - pattern: requests.$METHOD(...)
+              - metavariable-regex:
+                  metavariable: $METHOD
+                  regex: ^(get|post|put|patch|delete|head|options|request)$
+          - patterns:
+              - pattern: httpx.$METHOD(...)
+              - metavariable-regex:
+                  metavariable: $METHOD
+                  regex: ^(get|post|put|patch|delete|head|options|request)$
+          - pattern: urllib.request.urlopen(...)
+          - pattern: socket.create_connection(...)
+          - pattern: smtplib.SMTP(...).sendmail(...)
+
+  - id: mcp-p1-unbounded-external-destination-python
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Untrusted MCP tool input flows to an external communication destination (Principle 1).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 1 - Unbounded External Communication"
+      confidence: HIGH
+      impact: User or LLM-controlled endpoints can enable SSRF, exfiltration, and untrusted outbound calls.
+      likelihood: HIGH
+      cwe: ["CWE-918"]
+      owasp: ["A10:2021-SSRF"]
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              @$MCP.tool(...)
+              def $TOOL(..., $INPUT, ...):
+                ...
+          - pattern: $INPUT
+    pattern-sinks:
+      - patterns:
+          - pattern: requests.$METHOD($DST, ...)
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - focus-metavariable: $DST
+      - patterns:
+          - pattern: httpx.$METHOD($DST, ...)
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - focus-metavariable: $DST
+      - patterns:
+          - pattern: urllib.request.urlopen($DST, ...)
+          - focus-metavariable: $DST
+      - patterns:
+          - pattern: socket.create_connection(($DST, ...), ...)
+          - focus-metavariable: $DST
+
+  - id: mcp-p1-remote-content-to-model-context-python
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: Remote content is returned to MCP model context without explicit sanitization (Principle 1).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 1 - Unbounded External Communication"
+      confidence: MEDIUM
+      impact: Remote attacker-controlled content can carry prompt-injection payloads into model context.
+      likelihood: HIGH
+      cwe: ["CWE-74"]
+      owasp: ["LLM01:2025 Prompt Injection"]
+      references:
+        - https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html
+        - https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              $RESP = requests.$METHOD(...)
+              ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - pattern: $RESP.text
+      - patterns:
+          - pattern-inside: |
+              $RESP = requests.$METHOD(...)
+              ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - pattern: $RESP.content
+      - patterns:
+          - pattern-inside: |
+              $RESP = requests.$METHOD(...)
+              ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - pattern: $RESP.json(...)
+      - patterns:
+          - pattern-inside: |
+              $RESP = httpx.$METHOD(...)
+              ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - pattern: $RESP.text
+      - patterns:
+          - pattern-inside: |
+              $RESP = httpx.$METHOD(...)
+              ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - pattern: $RESP.content
+      - patterns:
+          - pattern-inside: |
+              $RESP = httpx.$METHOD(...)
+              ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - pattern: $RESP.json(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-inside: |
+              @$MCP.tool(...)
+              def $TOOL(...):
+                ...
+          - pattern: return $DATA
+          - focus-metavariable: $DATA

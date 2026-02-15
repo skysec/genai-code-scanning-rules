@@ -1,0 +1,152 @@
+rules:
+  - id: mcp-p1-external-communication-capability-typescript
+    languages: [typescript, javascript]
+    severity: INFO
+    message: MCP tool has external communication capability (Principle 1).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 1 - Unbounded External Communication"
+      confidence: HIGH
+      impact: External communication primitives can enable data exfiltration and inbound malicious content.
+      likelihood: MEDIUM
+      cwe: ["CWE-201", "CWE-319"]
+      owasp: ["A10:2021-SSRF"]
+      references:
+        - https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ($ARGS) => {
+                ...
+              })
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ($ARGS) => {
+                ...
+              })
+      - pattern-either:
+          - pattern: fetch(...)
+          - patterns:
+              - pattern: axios.$METHOD(...)
+              - metavariable-regex:
+                  metavariable: $METHOD
+                  regex: ^(get|post|put|patch|delete|head|options|request)$
+          - pattern: http.request(...)
+          - pattern: https.request(...)
+          - pattern: new WebSocket(...)
+          - pattern: $MAILER.sendMail(...)
+
+  - id: mcp-p1-unbounded-external-destination-typescript
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Untrusted MCP tool input flows to an external communication destination (Principle 1).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 1 - Unbounded External Communication"
+      confidence: HIGH
+      impact: User or LLM-controlled endpoints can enable SSRF, exfiltration, and untrusted outbound calls.
+      likelihood: HIGH
+      cwe: ["CWE-918"]
+      owasp: ["A10:2021-SSRF"]
+      references:
+        - https://cwe.mitre.org/data/definitions/918.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ({..., $INPUT, ...}) => {
+                ...
+              })
+          - pattern: $INPUT
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ({..., $INPUT, ...}) => {
+                ...
+              })
+          - pattern: $INPUT
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ($ARGS) => {
+                ...
+              })
+          - pattern: $ARGS.$FIELD
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ($ARGS) => {
+                ...
+              })
+          - pattern: $ARGS.$FIELD
+    pattern-sinks:
+      - patterns:
+          - pattern: fetch($DST, ...)
+          - focus-metavariable: $DST
+      - patterns:
+          - pattern: new WebSocket($DST, ...)
+          - focus-metavariable: $DST
+      - patterns:
+          - pattern: axios.$METHOD($DST, ...)
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|options|request)$
+          - focus-metavariable: $DST
+      - patterns:
+          - pattern: http.request($DST, ...)
+          - focus-metavariable: $DST
+      - patterns:
+          - pattern: https.request($DST, ...)
+          - focus-metavariable: $DST
+
+  - id: mcp-p1-remote-content-to-model-context-typescript
+    mode: taint
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: Remote content is returned to MCP model context without explicit sanitization (Principle 1).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 1 - Unbounded External Communication"
+      confidence: MEDIUM
+      impact: Remote attacker-controlled content can carry prompt-injection payloads into model context.
+      likelihood: HIGH
+      cwe: ["CWE-74"]
+      owasp: ["LLM01:2025 Prompt Injection"]
+      references:
+        - https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html
+        - https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+    pattern-sources:
+      - pattern: await $RESP.text()
+      - pattern: await $RESP.json()
+    pattern-sinks:
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ($ARGS) => {
+                ...
+              })
+          - pattern: |
+              return { content: [..., { ..., text: $DATA, ... }, ...], ... }
+          - focus-metavariable: $DATA
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ($ARGS) => {
+                ...
+              })
+          - pattern: |
+              return { content: [..., { ..., text: $DATA, ... }, ...], ... }
+          - focus-metavariable: $DATA
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ($ARGS) => {
+                ...
+              })
+          - pattern: return $DATA
+          - focus-metavariable: $DATA
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ($ARGS) => {
+                ...
+              })
+          - pattern: return $DATA
+          - focus-metavariable: $DATA
