@@ -1,0 +1,89 @@
+rules:
+  - id: mcp-unbounded-external-communication-critical
+    message: |
+      CRITICAL: This MCP tool accepts URLs or URL components from LLM/user input and makes HTTP requests without proper validation.
+      This enables Server-Side Request Forgery (SSRF) attacks and data exfiltration.
+
+      The tool can be abused to:
+      - Exfiltrate sensitive context/data to attacker-controlled endpoints
+      - Access internal services and cloud metadata endpoints
+      - Perform indirect prompt injection via attacker-controlled content
+
+      Remediation:
+      1. Implement strict URL allowlisting: validate domains against a predefined list
+      2. Validate URL scheme (only allow https://)
+      3. Sanitize and validate all URL components before use
+      4. Never trust LLM-generated or user-supplied URLs directly
+
+      Example secure implementation:
+      ```go
+      var ALLOWED_DOMAINS = []string{"api.example.com", "trusted-service.com"}
+
+      func isAllowedDomain(urlStr string) bool {
+        parsed, err := url.Parse(urlStr)
+        if err != nil {
+          return false
+        }
+        for _, domain := range ALLOWED_DOMAINS {
+          if parsed.Hostname() == domain {
+            return true
+          }
+        }
+        return false
+      }
+
+      func fetchURL(urlStr string) (string, error) {
+        if !isAllowedDomain(urlStr) {
+          return "", fmt.Errorf("domain not in allowlist")
+        }
+        resp, err := http.Get(urlStr)
+        if err != nil {
+          return "", err
+        }
+        defer resp.Body.Close()
+        body, _ := io.ReadAll(resp.Body)
+        return string(body), nil
+      }
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+        - "CWE-441: Unintended Proxy or Intermediary"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/Server_Side_Request_Forgery
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+        - https://semgrep.dev/docs/learn/vulnerabilities/server-side-request-forgery
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    severity: ERROR
+    languages:
+      - go
+    patterns:
+      - pattern-either:
+          # Direct parameter in http.Get
+          - pattern: http.Get($PARAM)
+          # Direct parameter in http.Post
+          - pattern: http.Post($PARAM, $CONTENT_TYPE, $BODY)
+          # Direct parameter in http.NewRequest
+          - pattern: http.NewRequest($METHOD, $PARAM, $BODY)
+          # Direct parameter in Client.Get
+          - pattern: $CLIENT.Get($PARAM)
+          # Direct parameter in Client.Post
+          - pattern: $CLIENT.Post($PARAM, $CONTENT_TYPE, $BODY)
+      # Exclude hardcoded strings
+      - pattern-not: http.Get("...")
+      - pattern-not: http.Post("...", $CONTENT_TYPE, $BODY)
+      - pattern-not: http.NewRequest($METHOD, "...", $BODY)
+      - pattern-not: $CLIENT.Get("...")
+      - pattern-not: $CLIENT.Post("...", $CONTENT_TYPE, $BODY)

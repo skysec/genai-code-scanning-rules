@@ -1,0 +1,145 @@
+rules:
+  - id: mcp-unbounded-external-communication-dynamic
+    message: |
+      This MCP tool constructs URLs dynamically using fmt.Sprintf or string concatenation.
+      Dynamic URL construction can lead to SSRF if not properly validated.
+
+      The tool should validate:
+      - URL scheme (only allow https://)
+      - Domain against an allowlist
+      - Path components to prevent traversal
+      - No user/LLM input in the domain portion
+
+      Consider these approaches:
+      1. Use hardcoded base URLs with only validated path components dynamic
+      2. Implement strict domain allowlisting before making requests
+      3. Validate URL components separately before construction
+
+      Example:
+      ```go
+      // AVOID: Dynamic domain construction
+      url := fmt.Sprintf("https://%s/api/data", domain)
+
+      // PREFER: Hardcoded domain, validated path
+      allowedPaths := []string{"users", "posts", "data"}
+      isValid := false
+      for _, path := range allowedPaths {
+        if endpoint == path {
+          isValid = true
+          break
+        }
+      }
+      if !isValid {
+        return "", fmt.Errorf("invalid path")
+      }
+      url := fmt.Sprintf("https://api.example.com/%s", endpoint)
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/Server_Side_Request_Forgery
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    severity: WARNING
+    languages:
+      - go
+    patterns:
+      # Pattern: URL variable used in HTTP request with dynamic construction
+      - pattern-either:
+          # fmt.Sprintf with variables then http.Get
+          - patterns:
+              - pattern: |
+                  $URL := fmt.Sprintf(..., $VAR, ...)
+                  ...
+                  http.Get($URL)
+          # fmt.Sprintf with variables then http.Post
+          - patterns:
+              - pattern: |
+                  $URL := fmt.Sprintf(..., $VAR, ...)
+                  ...
+                  http.Post($URL, ...)
+          # fmt.Sprintf with variables then http.NewRequest
+          - patterns:
+              - pattern: |
+                  $URL := fmt.Sprintf(..., $VAR, ...)
+                  ...
+                  http.NewRequest($METHOD, $URL, ...)
+          # fmt.Sprintf then Client.Get
+          - patterns:
+              - pattern: |
+                  $URL := fmt.Sprintf(..., $VAR, ...)
+                  ...
+                  $CLIENT.Get($URL)
+          # fmt.Sprintf then Client.Post
+          - patterns:
+              - pattern: |
+                  $URL := fmt.Sprintf(..., $VAR, ...)
+                  ...
+                  $CLIENT.Post($URL, ...)
+          # String concatenation then http.Get
+          - patterns:
+              - pattern: |
+                  $URL := $STR1 + $VAR + ...
+                  ...
+                  http.Get($URL)
+          # String concatenation then http.Post
+          - patterns:
+              - pattern: |
+                  $URL := $STR1 + $VAR + ...
+                  ...
+                  http.Post($URL, ...)
+          # String concatenation with "/" then http.Get
+          - patterns:
+              - pattern: |
+                  $URL := $BASE + "/" + $ENDPOINT
+                  ...
+                  http.Get($URL)
+          # Direct fmt.Sprintf in http.Get
+          - pattern: http.Get(fmt.Sprintf(..., $VAR, ...))
+          # Direct fmt.Sprintf in http.Post
+          - pattern: http.Post(fmt.Sprintf(..., $VAR, ...), ...)
+          # Direct fmt.Sprintf in http.NewRequest
+          - pattern: http.NewRequest($METHOD, fmt.Sprintf(..., $VAR, ...), ...)
+          # Direct concatenation in http.Get
+          - pattern: http.Get($STR + $VAR + ...)
+          # Direct concatenation in http.Post
+          - pattern: http.Post($STR + $VAR + ..., ...)
+          # fmt.Sprintf in method with Client.Get
+          - patterns:
+              - pattern: |
+                  $URL := fmt.Sprintf(..., $VAR, ...)
+                  ...
+                  $CLIENT.Do($REQ)
+          # String building with multiple variables
+          - patterns:
+              - pattern: |
+                  $URL := $PROTOCOL + "://" + $HOST + "/" + $PATH
+                  ...
+                  http.Get($URL)
+      # Exclude patterns with validation
+      - pattern-not-inside: |
+          if !isAllowedDomain($URL) {
+            ...
+          }
+          ...
+      - pattern-not-inside: |
+          if !validateURL($URL) {
+            ...
+          }
+          ...
+      # Exclude hardcoded base with only path variable
+      - pattern-not: |
+          $URL := fmt.Sprintf("https://api.example.com/%s", ...)
+          ...
+          http.Get($URL)

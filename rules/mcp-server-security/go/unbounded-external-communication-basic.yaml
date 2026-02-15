@@ -1,0 +1,59 @@
+rules:
+  - id: mcp-unbounded-external-communication-basic
+    message: |
+      This MCP tool performs external HTTP communication.
+
+      MCP tools with external communication capabilities require security review to ensure:
+      - URLs are validated against an allowlist or hardcoded to trusted endpoints
+      - Authentication credentials are not exposed in requests
+      - Response content is sanitized before being returned to the LLM
+      - The tool follows the principle of least privilege
+      - Network access is scoped appropriately
+
+      External communication creates bidirectional risk:
+      - Outbound: Data exfiltration, credential leakage
+      - Inbound: Prompt injection from attacker-controlled content
+
+      Review this tool to ensure it has appropriate security controls.
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+        - "CWE-441: Unintended Proxy or Intermediary"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: HIGH
+      impact: LOW
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+    severity: INFO
+    languages:
+      - go
+    pattern-either:
+      # http.Get()
+      - pattern: http.Get(...)
+      # http.Post()
+      - pattern: http.Post(...)
+      # http.PostForm()
+      - pattern: http.PostForm(...)
+      # http.Head()
+      - pattern: http.Head(...)
+      # http.NewRequest()
+      - pattern: http.NewRequest(...)
+      # http.Client.Get()
+      - pattern: $CLIENT.Get(...)
+      # http.Client.Post()
+      - pattern: $CLIENT.Post(...)
+      # http.Client.PostForm()
+      - pattern: $CLIENT.PostForm(...)
+      # http.Client.Head()
+      - pattern: $CLIENT.Head(...)
+      # http.Client.Do()
+      - pattern: $CLIENT.Do(...)

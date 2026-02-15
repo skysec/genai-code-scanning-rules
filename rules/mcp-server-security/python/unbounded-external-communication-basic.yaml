@@ -1,0 +1,101 @@
+rules:
+  - id: mcp-unbounded-external-communication-basic
+    message: |
+      This MCP tool performs external HTTP communication.
+
+      MCP tools with external communication capabilities require security review to ensure:
+      - URLs are validated against an allowlist or hardcoded to trusted endpoints
+      - Authentication credentials are not exposed in requests
+      - Response content is sanitized before being returned to the LLM
+      - The tool follows the principle of least privilege
+      - Network access is scoped appropriately
+
+      External communication creates bidirectional risk:
+      - Outbound: Data exfiltration, credential leakage
+      - Inbound: Prompt injection from attacker-controlled content
+
+      Review this tool to ensure it has appropriate security controls.
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+        - "CWE-441: Unintended Proxy or Intermediary"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: HIGH
+      impact: LOW
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+    severity: INFO
+    languages:
+      - python
+    pattern-either:
+      # requests library - all HTTP methods
+      - pattern: requests.get(...)
+      - pattern: requests.post(...)
+      - pattern: requests.put(...)
+      - pattern: requests.delete(...)
+      - pattern: requests.patch(...)
+      - pattern: requests.head(...)
+      - pattern: requests.options(...)
+      - pattern: requests.request(...)
+      # requests.Session methods
+      - pattern: $SESSION.get(...)
+      - pattern: $SESSION.post(...)
+      - pattern: $SESSION.put(...)
+      - pattern: $SESSION.delete(...)
+      - pattern: $SESSION.patch(...)
+      - pattern: $SESSION.head(...)
+      - pattern: $SESSION.options(...)
+      - pattern: $SESSION.request(...)
+      # urllib.request
+      - pattern: urllib.request.urlopen(...)
+      - pattern: urllib.request.Request(...)
+      - pattern: urllib.request.urlretrieve(...)
+      # httpx library
+      - pattern: httpx.get(...)
+      - pattern: httpx.post(...)
+      - pattern: httpx.put(...)
+      - pattern: httpx.delete(...)
+      - pattern: httpx.patch(...)
+      - pattern: httpx.head(...)
+      - pattern: httpx.options(...)
+      - pattern: httpx.request(...)
+      # httpx.Client/AsyncClient
+      - pattern: $CLIENT.get(...)
+      - pattern: $CLIENT.post(...)
+      - pattern: $CLIENT.put(...)
+      - pattern: $CLIENT.delete(...)
+      - pattern: $CLIENT.patch(...)
+      - pattern: $CLIENT.head(...)
+      - pattern: $CLIENT.options(...)
+      - pattern: $CLIENT.request(...)
+      # aiohttp - async HTTP
+      - pattern: $SESSION.get(...)
+      - pattern: $SESSION.post(...)
+      - pattern: $SESSION.put(...)
+      - pattern: $SESSION.delete(...)
+      - pattern: $SESSION.patch(...)
+      - pattern: $SESSION.head(...)
+      - pattern: $SESSION.options(...)
+      - pattern: $SESSION.request(...)
+      # http.client (low-level)
+      - pattern: $CONN.request(...)
+      - pattern: $CONN.getresponse(...)
+      - pattern: http.client.HTTPConnection(...)
+      - pattern: http.client.HTTPSConnection(...)
+      # Email - smtplib
+      - pattern: smtplib.SMTP(...)
+      - pattern: smtplib.SMTP_SSL(...)
+      - pattern: $SMTP.send_message(...)
+      - pattern: $SMTP.sendmail(...)
+      # Additional HTTP libraries
+      - pattern: urllib3.$POOL.request(...)
+      - pattern: urllib3.$POOL.urlopen(...)

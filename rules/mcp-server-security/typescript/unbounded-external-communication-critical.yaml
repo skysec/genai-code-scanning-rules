@@ -1,0 +1,218 @@
+rules:
+  - id: mcp-unbounded-external-communication-critical
+    message: |
+      CRITICAL: This MCP tool accepts URLs or URL components from LLM/user input and makes HTTP requests without proper validation.
+      This enables Server-Side Request Forgery (SSRF) attacks and data exfiltration.
+
+      The tool can be abused to:
+      - Exfiltrate sensitive context/data to attacker-controlled endpoints
+      - Access internal services and cloud metadata endpoints
+      - Perform indirect prompt injection via attacker-controlled content
+
+      Remediation:
+      1. Implement strict URL allowlisting: validate domains against a predefined list
+      2. Validate URL scheme (only allow https://)
+      3. Sanitize and validate all URL components before use
+      4. Never trust LLM-generated or user-supplied URLs directly
+
+      Example secure implementation:
+      ```typescript
+      const ALLOWED_DOMAINS = ["api.example.com", "trusted-service.com"];
+
+      function isAllowedDomain(url: string): boolean {
+        const parsed = new URL(url);
+        return ALLOWED_DOMAINS.includes(parsed.hostname);
+      }
+
+      async function fetchUrl(url: string): Promise<string> {
+        if (!isAllowedDomain(url)) {
+          throw new Error("Domain not in allowlist");
+        }
+        const response = await fetch(url);
+        return response.text();
+      }
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+        - "CWE-441: Unintended Proxy or Intermediary"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/Server_Side_Request_Forgery
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+        - https://semgrep.dev/docs/learn/vulnerabilities/server-side-request-forgery
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    severity: ERROR
+    languages:
+      - typescript
+      - javascript
+    patterns:
+      # Pattern: Function parameter flows to HTTP request without proper validation
+      - pattern-either:
+          # Direct parameter to fetch()
+          - patterns:
+              - pattern: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    await fetch($PARAM, ...)
+                  }
+              - pattern-not: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    if (!isAllowedDomain($PARAM)) {
+                      ...
+                    }
+                    ...
+                    await fetch($PARAM, ...)
+                  }
+              - pattern-not: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    if (!validateUrl($PARAM)) {
+                      ...
+                    }
+                    ...
+                    await fetch($PARAM, ...)
+                  }
+          # Direct parameter to axios
+          - patterns:
+              - pattern: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    await axios.$METHOD($PARAM, ...)
+                  }
+              - pattern-not: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    if (!isAllowedDomain($PARAM)) {
+                      ...
+                    }
+                    ...
+                    await axios.$METHOD($PARAM, ...)
+                  }
+          # URL built from parameters with template literal
+          - patterns:
+              - pattern: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    $URL = `...${$PARAM}...`
+                    ...
+                    await fetch($URL, ...)
+                  }
+              - pattern-not: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    $BASE = "https://..."
+                    $URL = `${$BASE}/${$PARAM}`
+                    ...
+                    await fetch($URL, ...)
+                  }
+          # URL from concatenation
+          - patterns:
+              - pattern: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    $URL = $STR + $PARAM + ...
+                    ...
+                    await fetch($URL, ...)
+                  }
+          # Variable indirection
+          - patterns:
+              - pattern: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    $VAR = $PARAM
+                    ...
+                    await fetch($VAR, ...)
+                  }
+              - pattern-not: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    $VAR = $PARAM
+                    ...
+                    if (!isAllowedDomain($VAR)) {
+                      ...
+                    }
+                    ...
+                    await fetch($VAR, ...)
+                  }
+          # got library
+          - patterns:
+              - pattern: |
+                  function $FUNC(..., $PARAM, ...) {
+                    ...
+                    await got($PARAM, ...)
+                  }
+          # Arrow functions - fetch
+          - patterns:
+              - pattern: |
+                  const $FUNC = (..., $PARAM, ...) => {
+                    ...
+                    await fetch($PARAM, ...)
+                  }
+          # Arrow functions - axios
+          - patterns:
+              - pattern: |
+                  const $FUNC = (..., $PARAM, ...) => {
+                    ...
+                    await axios.$METHOD($PARAM, ...)
+                  }
+          # Async arrow functions
+          - patterns:
+              - pattern: |
+                  const $FUNC = async (..., $PARAM, ...) => {
+                    ...
+                    await fetch($PARAM, ...)
+                  }
+          # Class methods
+          - patterns:
+              - pattern: |
+                  class $CLASS {
+                    ...
+                    $METHOD(..., $PARAM, ...) {
+                      ...
+                      await fetch($PARAM, ...)
+                    }
+                  }
+              - pattern-not: |
+                  class $CLASS {
+                    ...
+                    $METHOD(..., $PARAM, ...) {
+                      ...
+                      if (!isAllowedDomain($PARAM)) {
+                        ...
+                      }
+                      ...
+                      await fetch($PARAM, ...)
+                    }
+                  }
+          # Class constructor with instance variable
+          - patterns:
+              - pattern: |
+                  class $CLASS {
+                    ...
+                    constructor(..., $PARAM, ...) {
+                      ...
+                      this.$ATTR = $PARAM
+                    }
+                    ...
+                    $METHOD(...) {
+                      ...
+                      await fetch(this.$ATTR, ...)
+                    }
+                  }
+      # Exclude hardcoded URLs (string literals)
+      - pattern-not: await fetch("...", ...)
+      - pattern-not: await axios.$METHOD("...", ...)
+      - pattern-not: await got("...", ...)

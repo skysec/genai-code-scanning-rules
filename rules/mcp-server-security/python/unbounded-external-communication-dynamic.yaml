@@ -1,0 +1,159 @@
+rules:
+  - id: mcp-unbounded-external-communication-dynamic
+    message: |
+      This MCP tool constructs URLs dynamically using string interpolation or concatenation.
+      Dynamic URL construction can lead to SSRF if not properly validated.
+
+      The tool should validate:
+      - URL scheme (only allow https://)
+      - Domain against an allowlist
+      - Path components to prevent traversal
+      - No user/LLM input in the domain portion
+
+      Consider these approaches:
+      1. Use hardcoded base URLs with only validated path components dynamic
+      2. Implement strict domain allowlisting before making requests
+      3. Validate URL components separately before construction
+
+      Example:
+      ```python
+      # AVOID: Dynamic domain construction
+      url = f"https://{domain}/api/data"
+
+      # PREFER: Hardcoded domain, validated path
+      ALLOWED_PATHS = ["users", "posts", "data"]
+      if path not in ALLOWED_PATHS:
+          raise ValueError("Invalid path")
+      url = f"https://api.example.com/{path}"
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/Server_Side_Request_Forgery
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    severity: WARNING
+    languages:
+      - python
+    patterns:
+      # Pattern: URL variable used in HTTP request with dynamic construction before it
+      - pattern-either:
+          # f-string with variables in domain/host position
+          - patterns:
+              - pattern: |
+                  $URL = f"...{$VAR}..."
+                  ...
+                  requests.$METHOD($URL, ...)
+              - metavariable-pattern:
+                  metavariable: $URL
+                  patterns:
+                    - pattern-regex: '.*\{.*\}.*'
+          - patterns:
+              - pattern: |
+                  $URL = f"...{$VAR}..."
+                  ...
+                  $SESSION.$METHOD($URL, ...)
+              - metavariable-pattern:
+                  metavariable: $URL
+                  patterns:
+                    - pattern-regex: '.*\{.*\}.*'
+          - patterns:
+              - pattern: |
+                  $URL = f"...{$VAR}..."
+                  ...
+                  httpx.$METHOD($URL, ...)
+              - metavariable-pattern:
+                  metavariable: $URL
+                  patterns:
+                    - pattern-regex: '.*\{.*\}.*'
+          - patterns:
+              - pattern: |
+                  $URL = f"...{$VAR}..."
+                  ...
+                  urllib.request.urlopen($URL, ...)
+              - metavariable-pattern:
+                  metavariable: $URL
+                  patterns:
+                    - pattern-regex: '.*\{.*\}.*'
+          # String concatenation
+          - patterns:
+              - pattern: |
+                  $URL = $STR1 + $VAR + ...
+                  ...
+                  requests.$METHOD($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = $STR1 + $VAR + ...
+                  ...
+                  httpx.$METHOD($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = $STR1 + $VAR + ...
+                  ...
+                  urllib.request.urlopen($URL, ...)
+          # .format() method
+          - patterns:
+              - pattern: |
+                  $URL = $STR.format(...)
+                  ...
+                  requests.$METHOD($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = $STR.format(...)
+                  ...
+                  httpx.$METHOD($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = $STR.format(...)
+                  ...
+                  urllib.request.urlopen($URL, ...)
+          # % formatting
+          - patterns:
+              - pattern: |
+                  $URL = $STR % $VAR
+                  ...
+                  requests.$METHOD($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = $STR % $VAR
+                  ...
+                  httpx.$METHOD($URL, ...)
+          # Direct f-string in request
+          - pattern: requests.$METHOD(f"...{$VAR}...", ...)
+          - pattern: httpx.$METHOD(f"...{$VAR}...", ...)
+          - pattern: urllib.request.urlopen(f"...{$VAR}...", ...)
+          - pattern: $SESSION.$METHOD(f"...{$VAR}...", ...)
+          # Direct concatenation in request
+          - pattern: requests.$METHOD($STR + $VAR + ..., ...)
+          - pattern: httpx.$METHOD($STR + $VAR + ..., ...)
+          - pattern: urllib.request.urlopen($STR + $VAR + ..., ...)
+          # Direct .format() in request
+          - pattern: requests.$METHOD($STR.format(...), ...)
+          - pattern: httpx.$METHOD($STR.format(...), ...)
+          - pattern: urllib.request.urlopen($STR.format(...), ...)
+          # Direct % formatting in request
+          - pattern: requests.$METHOD($STR % $VAR, ...)
+          - pattern: httpx.$METHOD($STR % $VAR, ...)
+          - pattern: urllib.request.urlopen($STR % $VAR, ...)
+          # join() method
+          - patterns:
+              - pattern: |
+                  $URL = $SEP.join(...)
+                  ...
+                  requests.$METHOD($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = $SEP.join(...)
+                  ...
+                  httpx.$METHOD($URL, ...)

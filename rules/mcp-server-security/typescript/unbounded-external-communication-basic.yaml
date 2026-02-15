@@ -1,0 +1,90 @@
+rules:
+  - id: mcp-unbounded-external-communication-basic
+    message: |
+      This MCP tool performs external HTTP communication.
+
+      MCP tools with external communication capabilities require security review to ensure:
+      - URLs are validated against an allowlist or hardcoded to trusted endpoints
+      - Authentication credentials are not exposed in requests
+      - Response content is sanitized before being returned to the LLM
+      - The tool follows the principle of least privilege
+      - Network access is scoped appropriately
+
+      External communication creates bidirectional risk:
+      - Outbound: Data exfiltration, credential leakage
+      - Inbound: Prompt injection from attacker-controlled content
+
+      Review this tool to ensure it has appropriate security controls.
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+        - "CWE-441: Unintended Proxy or Intermediary"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: HIGH
+      impact: LOW
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+    severity: INFO
+    languages:
+      - typescript
+      - javascript
+    pattern-either:
+      # fetch API
+      - pattern: await fetch(...)
+      - pattern: fetch(...)
+      # axios library - all HTTP methods
+      - pattern: await axios.get(...)
+      - pattern: await axios.post(...)
+      - pattern: await axios.put(...)
+      - pattern: await axios.delete(...)
+      - pattern: await axios.patch(...)
+      - pattern: await axios.head(...)
+      - pattern: await axios.options(...)
+      - pattern: await axios.request(...)
+      - pattern: axios.get(...)
+      - pattern: axios.post(...)
+      - pattern: axios.put(...)
+      - pattern: axios.delete(...)
+      # axios instance methods
+      - pattern: await $INSTANCE.get(...)
+      - pattern: await $INSTANCE.post(...)
+      - pattern: await $INSTANCE.put(...)
+      - pattern: await $INSTANCE.delete(...)
+      - pattern: await $INSTANCE.patch(...)
+      - pattern: await $INSTANCE.request(...)
+      # got library
+      - pattern: await got(...)
+      - pattern: await got.get(...)
+      - pattern: await got.post(...)
+      - pattern: await got.put(...)
+      - pattern: await got.delete(...)
+      - pattern: await got.patch(...)
+      - pattern: got(...)
+      - pattern: got.get(...)
+      - pattern: got.post(...)
+      # node-fetch
+      - pattern: await fetch(...)
+      # https/http built-in modules
+      - pattern: https.get(...)
+      - pattern: https.request(...)
+      - pattern: http.get(...)
+      - pattern: http.request(...)
+      # request library (deprecated but still used)
+      - pattern: request(...)
+      - pattern: request.get(...)
+      - pattern: request.post(...)
+      # superagent
+      - pattern: superagent.get(...)
+      - pattern: superagent.post(...)
+      # needle
+      - pattern: needle.get(...)
+      - pattern: needle.post(...)

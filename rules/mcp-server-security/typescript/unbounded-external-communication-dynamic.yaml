@@ -1,0 +1,110 @@
+rules:
+  - id: mcp-unbounded-external-communication-dynamic
+    message: |
+      This MCP tool constructs URLs dynamically using template literals or string concatenation.
+      Dynamic URL construction can lead to SSRF if not properly validated.
+
+      The tool should validate:
+      - URL scheme (only allow https://)
+      - Domain against an allowlist
+      - Path components to prevent traversal
+      - No user/LLM input in the domain portion
+
+      Consider these approaches:
+      1. Use hardcoded base URLs with only validated path components dynamic
+      2. Implement strict domain allowlisting before making requests
+      3. Validate URL components separately before construction
+
+      Example:
+      ```typescript
+      // AVOID: Dynamic domain construction
+      const url = `https://${domain}/api/data`;
+
+      // PREFER: Hardcoded domain, validated path
+      const ALLOWED_PATHS = ["users", "posts", "data"];
+      if (!ALLOWED_PATHS.includes(path)) {
+        throw new Error("Invalid path");
+      }
+      const url = `https://api.example.com/${path}`;
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/Server_Side_Request_Forgery
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    severity: WARNING
+    languages:
+      - typescript
+      - javascript
+    patterns:
+      # Pattern: URL variable used in HTTP request with dynamic construction before it
+      - pattern-either:
+          # Template literal with variables
+          - patterns:
+              - pattern: |
+                  $URL = `...${$VAR}...`
+                  ...
+                  await fetch($URL, ...)
+              - metavariable-pattern:
+                  metavariable: $URL
+                  patterns:
+                    - pattern-regex: '.*\$\{.*\}.*'
+          - patterns:
+              - pattern: |
+                  $URL = `...${$VAR}...`
+                  ...
+                  await axios.$METHOD($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = `...${$VAR}...`
+                  ...
+                  await got($URL, ...)
+          # String concatenation
+          - patterns:
+              - pattern: |
+                  $URL = $STR1 + $VAR + ...
+                  ...
+                  await fetch($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = $STR1 + $VAR + ...
+                  ...
+                  await axios.$METHOD($URL, ...)
+          # Direct template literal in request
+          - pattern: await fetch(`...${$VAR}...`, ...)
+          - pattern: await axios.$METHOD(`...${$VAR}...`, ...)
+          - pattern: await got(`...${$VAR}...`, ...)
+          # Direct concatenation in request
+          - pattern: await fetch($STR + $VAR + ..., ...)
+          - pattern: await axios.$METHOD($STR + $VAR + ..., ...)
+          # Array join
+          - patterns:
+              - pattern: |
+                  $URL = $ARR.join(...)
+                  ...
+                  await fetch($URL, ...)
+          - patterns:
+              - pattern: |
+                  $URL = $ARR.join(...)
+                  ...
+                  await axios.$METHOD($URL, ...)
+          # new URL() with template literal
+          - pattern: new URL(`...${$VAR}...`)
+          # URL.toString() after dynamic construction
+          - patterns:
+              - pattern: |
+                  $URL = new URL(`...${$VAR}...`)
+                  ...
+                  await fetch($URL.toString(), ...)

@@ -1,0 +1,229 @@
+rules:
+  - id: mcp-unbounded-external-communication-critical
+    message: |
+      CRITICAL: This MCP tool accepts URLs or URL components from LLM/user input and makes HTTP requests without proper validation.
+      This enables Server-Side Request Forgery (SSRF) attacks and data exfiltration.
+
+      The tool can be abused to:
+      - Exfiltrate sensitive context/data to attacker-controlled endpoints
+      - Access internal services and cloud metadata endpoints
+      - Perform indirect prompt injection via attacker-controlled content
+
+      Remediation:
+      1. Implement strict URL allowlisting: validate domains against a predefined list
+      2. Validate URL scheme (only allow https://)
+      3. Sanitize and validate all URL components before use
+      4. Never trust LLM-generated or user-supplied URLs directly
+
+      Example secure implementation:
+      ```python
+      ALLOWED_DOMAINS = ["api.example.com", "trusted-service.com"]
+
+      def fetch_url(url: str) -> str:
+          parsed = urllib.parse.urlparse(url)
+          if parsed.netloc not in ALLOWED_DOMAINS:
+              raise ValueError("Domain not in allowlist")
+          if parsed.scheme != "https":
+              raise ValueError("Only HTTPS allowed")
+          response = requests.get(url)
+          return response.text
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+        - "CWE-441: Unintended Proxy or Intermediary"
+      owasp:
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/Server_Side_Request_Forgery
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+        - https://semgrep.dev/docs/learn/vulnerabilities/server-side-request-forgery
+        - https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    severity: ERROR
+    languages:
+      - python
+    patterns:
+      # Pattern: Function parameter flows to HTTP request without proper validation
+      - pattern-either:
+          # Direct parameter to HTTP call in function body
+          - patterns:
+              - pattern: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    requests.$METHOD($PARAM, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $PARSED = urllib.parse.urlparse($PARAM)
+                    ...
+                    if $PARSED.netloc not in $ALLOWLIST:
+                      raise ...
+                    ...
+                    requests.$METHOD($PARAM, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    if not is_allowed_domain($PARAM):
+                      raise ...
+                    ...
+                    requests.$METHOD($PARAM, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    if not is_allowed_url($PARAM):
+                      raise ...
+                    ...
+                    requests.$METHOD($PARAM, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    if not validate_url($PARAM):
+                      raise ...
+                    ...
+                    requests.$METHOD($PARAM, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    if $PARAM not in $ALLOWLIST:
+                      raise ...
+                    ...
+                    requests.$METHOD($PARAM, ...)
+          # URL built from parameters and used in HTTP
+          - patterns:
+              - pattern: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $URL = f"...{$PARAM}..."
+                    ...
+                    requests.$METHOD($URL, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $URL = f"...{$PARAM}..."
+                    ...
+                    $PARSED = urllib.parse.urlparse($URL)
+                    ...
+                    if $PARSED.netloc not in $ALLOWLIST:
+                      raise ...
+                    ...
+                    requests.$METHOD($URL, ...)
+              # Exclude safe path-only construction (hardcoded domain)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $BASE = "https://..."
+                    $URL = f"{$BASE}/{$PARAM}"
+                    ...
+                    requests.$METHOD($URL, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    if $PARAM not in $ALLOWLIST:
+                      raise ...
+                    ...
+                    $URL = f"...{$PARAM}..."
+                    ...
+                    requests.$METHOD($URL, ...)
+          # URL from concatenation
+          - patterns:
+              - pattern: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $URL = $STR + $PARAM + ...
+                    ...
+                    requests.$METHOD($URL, ...)
+          # Variable indirection
+          - patterns:
+              - pattern: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $VAR = $PARAM
+                    ...
+                    requests.$METHOD($VAR, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $VAR = $PARAM
+                    ...
+                    $PARSED = urllib.parse.urlparse($VAR)
+                    ...
+                    if $PARSED.netloc not in $ALLOWLIST:
+                      raise ...
+                    ...
+                    requests.$METHOD($VAR, ...)
+          # httpx library
+          - patterns:
+              - pattern: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    httpx.$METHOD($PARAM, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $PARSED = urllib.parse.urlparse($PARAM)
+                    ...
+                    if $PARSED.netloc not in $ALLOWLIST:
+                      raise ...
+                    ...
+                    httpx.$METHOD($PARAM, ...)
+          # urllib
+          - patterns:
+              - pattern: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    urllib.request.urlopen($PARAM, ...)
+              - pattern-not: |
+                  def $FUNC(..., $PARAM, ...):
+                    ...
+                    $PARSED = urllib.parse.urlparse($PARAM)
+                    ...
+                    if $PARSED.netloc not in $ALLOWLIST:
+                      raise ...
+                    ...
+                    urllib.request.urlopen($PARAM, ...)
+          # aiohttp async
+          - patterns:
+              - pattern: |
+                  async def $FUNC(..., $PARAM, ...):
+                    ...
+                    async with $SESSION.get($PARAM, ...) as $RESP:
+                      ...
+          # Class method
+          - patterns:
+              - pattern: |
+                  def $FUNC(self, ..., $PARAM, ...):
+                    ...
+                    requests.$METHOD($PARAM, ...)
+              - pattern-not: |
+                  def $FUNC(self, ..., $PARAM, ...):
+                    ...
+                    $PARSED = urllib.parse.urlparse($PARAM)
+                    ...
+                    if $PARSED.netloc not in $ALLOWLIST:
+                      raise ...
+                    ...
+                    requests.$METHOD($PARAM, ...)
+          # Class __init__ with instance variable
+          - patterns:
+              - pattern: |
+                  def __init__(self, ..., $PARAM, ...):
+                    ...
+                    self.$ATTR = $PARAM
+                  ...
+                  def $METHOD(self, ...):
+                    ...
+                    requests.$FUNC(self.$ATTR, ...)
+      # Exclude hardcoded URLs (string literals)
+      - pattern-not: requests.$METHOD("...", ...)
+      - pattern-not: httpx.$METHOD("...", ...)
+      - pattern-not: urllib.request.urlopen("...", ...)
