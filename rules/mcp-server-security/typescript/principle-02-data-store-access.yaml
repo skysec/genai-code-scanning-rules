@@ -1,0 +1,212 @@
+rules:
+  - id: mcp-p2-datastore-read-capability-typescript
+    languages: [typescript, javascript]
+    severity: INFO
+    message: MCP tool has data-store read/query capability (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Read access can expose sensitive records when authorization boundaries are weak.
+      likelihood: HIGH
+      cwe: ["CWE-200", "CWE-285"]
+      references:
+        - https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+        - https://cheatsheetseries.owasp.org/cheatsheets/Database_Security_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ($ARGS) => {
+                ...
+              })
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ($ARGS) => {
+                ...
+              })
+      - pattern-either:
+          - patterns:
+              - pattern: $DB.query($Q, ...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^\s*[`"']?(SELECT|WITH|SHOW|DESCRIBE)\b
+          - pattern: prisma.$queryRaw(...)
+          - pattern: $COLLECTION.find(...)
+          - pattern: $COLLECTION.findOne(...)
+          - pattern: $COLLECTION.aggregate(...)
+          - pattern: $S3.send(new GetObjectCommand(...))
+          - pattern: $S3.send(new ListObjectsV2Command(...))
+
+  - id: mcp-p2-datastore-write-capability-typescript
+    languages: [typescript, javascript]
+    severity: WARNING
+    message: MCP tool has data-store write/delete capability (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Write/delete capability can modify or destroy data beyond intended authorization scope.
+      likelihood: HIGH
+      cwe: ["CWE-285", "CWE-732"]
+      references:
+        - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Database_Security_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ($ARGS) => {
+                ...
+              })
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ($ARGS) => {
+                ...
+              })
+      - pattern-either:
+          - patterns:
+              - pattern: $DB.query($Q, ...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^\s*[`"']?(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE)\b
+          - pattern: prisma.$executeRaw(...)
+          - pattern: prisma.$executeRawUnsafe(...)
+          - pattern: $COLLECTION.insertOne(...)
+          - pattern: $COLLECTION.insertMany(...)
+          - pattern: $COLLECTION.updateOne(...)
+          - pattern: $COLLECTION.updateMany(...)
+          - pattern: $COLLECTION.deleteOne(...)
+          - pattern: $COLLECTION.deleteMany(...)
+          - pattern: $S3.send(new PutObjectCommand(...))
+          - pattern: $S3.send(new DeleteObjectCommand(...))
+
+  - id: mcp-p2-unbounded-datastore-scope-typescript
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Untrusted MCP input controls data-store scope (table/collection/bucket) (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: User or LLM-controlled scope can bypass intended data boundaries.
+      likelihood: HIGH
+      cwe: ["CWE-639", "CWE-285"]
+      references:
+        - https://cwe.mitre.org/data/definitions/639.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ({..., $INPUT, ...}) => {
+                ...
+              })
+          - pattern: $INPUT
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ({..., $INPUT, ...}) => {
+                ...
+              })
+          - pattern: $INPUT
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ($ARGS) => {
+                ...
+              })
+          - pattern: $ARGS.$FIELD
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ($ARGS) => {
+                ...
+              })
+          - pattern: $ARGS.$FIELD
+    pattern-sanitizers:
+      - pattern: validateTableName(...)
+      - pattern: validateCollectionName(...)
+      - pattern: allowlistedResource(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $DB.query(`...${$SCOPE}...`, ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.query("..." + $SCOPE + "...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.collection($SCOPE).find(...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: |
+              $S3.send(new GetObjectCommand({..., Bucket: $SCOPE, ...}))
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: |
+              $S3.send(new PutObjectCommand({..., Bucket: $SCOPE, ...}))
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: |
+              $S3.send(new DeleteObjectCommand({..., Bucket: $SCOPE, ...}))
+          - focus-metavariable: $SCOPE
+
+  - id: mcp-p2-untrusted-input-to-datastore-query-typescript
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: Untrusted MCP input flows into datastore query/filter execution (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Untrusted query/filter input can enable unauthorized reads, writes, or injection-style abuse.
+      likelihood: HIGH
+      cwe: ["CWE-89", "CWE-943"]
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ({..., $INPUT, ...}) => {
+                ...
+              })
+          - pattern: $INPUT
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ({..., $INPUT, ...}) => {
+                ...
+              })
+          - pattern: $INPUT
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., async ($ARGS) => {
+                ...
+              })
+          - pattern: $ARGS.$FIELD
+      - patterns:
+          - pattern-inside: |
+              $SERVER.registerTool(..., ($ARGS) => {
+                ...
+              })
+          - pattern: $ARGS.$FIELD
+    pattern-sanitizers:
+      - pattern: validateQueryTemplate(...)
+      - pattern: safeQueryTemplate(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $DB.query($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $POOL.query($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: prisma.$queryRawUnsafe($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: prisma.$executeRawUnsafe($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $COLLECTION.find($FILTER, ...)
+          - focus-metavariable: $FILTER
+      - patterns:
+          - pattern: $COLLECTION.aggregate($PIPELINE, ...)
+          - focus-metavariable: $PIPELINE

@@ -1,0 +1,176 @@
+rules:
+  - id: mcp-p2-datastore-read-capability-go
+    languages: [go]
+    severity: INFO
+    message: MCP tool has data-store read/query capability (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Read access can expose sensitive records when authorization boundaries are weak.
+      likelihood: HIGH
+      cwe: ["CWE-200", "CWE-285"]
+      references:
+        - https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+        - https://cheatsheetseries.owasp.org/cheatsheets/Database_Security_Cheat_Sheet.html
+    patterns:
+      - pattern-inside: |
+          mcp.AddTool(..., func(...) (..., error) {
+            ...
+          })
+      - pattern-either:
+          - patterns:
+              - pattern: $DB.Query($Q, ...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^\s*"(SELECT|WITH|SHOW|DESCRIBE)\b
+          - patterns:
+              - pattern: $DB.QueryContext(..., $Q, ...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^\s*"(SELECT|WITH|SHOW|DESCRIBE)\b
+          - pattern: $COLLECTION.Find(...)
+          - pattern: $COLLECTION.Aggregate(...)
+          - pattern: $S3.GetObject(...)
+
+  - id: mcp-p2-datastore-write-capability-go
+    languages: [go]
+    severity: WARNING
+    message: MCP tool has data-store write/delete capability (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Write/delete capability can modify or destroy data beyond intended authorization scope.
+      likelihood: HIGH
+      cwe: ["CWE-285", "CWE-732"]
+      references:
+        - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Database_Security_Cheat_Sheet.html
+    patterns:
+      - pattern-inside: |
+          mcp.AddTool(..., func(...) (..., error) {
+            ...
+          })
+      - pattern-either:
+          - pattern: $DB.Exec(...)
+          - pattern: $DB.ExecContext(...)
+          - pattern: $TX.Exec(...)
+          - pattern: $COLLECTION.InsertOne(...)
+          - pattern: $COLLECTION.UpdateOne(...)
+          - pattern: $COLLECTION.UpdateMany(...)
+          - pattern: $COLLECTION.DeleteOne(...)
+          - pattern: $COLLECTION.DeleteMany(...)
+          - pattern: $COLLECTION.ReplaceOne(...)
+          - pattern: $S3.PutObject(...)
+          - pattern: $S3.DeleteObject(...)
+
+  - id: mcp-p2-unbounded-datastore-scope-go
+    mode: taint
+    languages: [go]
+    severity: ERROR
+    message: Untrusted MCP input controls data-store scope (table/collection/bucket) (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: User or LLM-controlled scope can bypass intended data boundaries.
+      likelihood: HIGH
+      cwe: ["CWE-639", "CWE-285"]
+      references:
+        - https://cwe.mitre.org/data/definitions/639.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              mcp.AddTool(..., func(..., $REQ mcp.CallToolRequest) (..., error) {
+                ...
+              })
+          - pattern: $REQ.Params.Arguments[$KEY]
+      - patterns:
+          - pattern-inside: |
+              mcp.AddTool(..., func(..., $REQ mcp.CallToolRequest) (..., error) {
+                ...
+              })
+          - pattern: $REQ.Params.Arguments[$KEY].(string)
+    pattern-sanitizers:
+      - pattern: validateTableName(...)
+      - pattern: validateCollectionName(...)
+      - pattern: allowlistedResource(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $DB.Query("..." + $SCOPE + "...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.Exec("..." + $SCOPE + "...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.QueryContext(..., "..." + $SCOPE + "...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.ExecContext(..., "..." + $SCOPE + "...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.Collection($SCOPE)
+          - focus-metavariable: $SCOPE
+
+  - id: mcp-p2-untrusted-input-to-datastore-query-go
+    mode: taint
+    languages: [go]
+    severity: ERROR
+    message: Untrusted MCP input flows into datastore query/filter execution (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Untrusted query/filter input can enable unauthorized reads, writes, or injection-style abuse.
+      likelihood: HIGH
+      cwe: ["CWE-89", "CWE-943"]
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              mcp.AddTool(..., func(..., $REQ mcp.CallToolRequest) (..., error) {
+                ...
+              })
+          - pattern: $REQ.Params.Arguments[$KEY]
+      - patterns:
+          - pattern-inside: |
+              mcp.AddTool(..., func(..., $REQ mcp.CallToolRequest) (..., error) {
+                ...
+              })
+          - pattern: $REQ.Params.Arguments[$KEY].(string)
+    pattern-sanitizers:
+      - pattern: validateQueryTemplate(...)
+      - pattern: safeQueryTemplate(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $DB.Query($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $DB.QueryContext(..., $QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $DB.Exec($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $DB.ExecContext(..., $QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $TX.Query($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $TX.Exec($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $COLLECTION.Find(..., $FILTER, ...)
+          - focus-metavariable: $FILTER
+      - patterns:
+          - pattern: $COLLECTION.Aggregate(..., $PIPELINE, ...)
+          - focus-metavariable: $PIPELINE

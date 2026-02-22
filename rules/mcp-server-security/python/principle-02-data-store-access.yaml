@@ -1,0 +1,180 @@
+rules:
+  - id: mcp-p2-datastore-read-capability-python
+    languages: [python]
+    severity: INFO
+    message: MCP tool has data-store read/query capability (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Read access can expose sensitive records when authorization boundaries are weak.
+      likelihood: HIGH
+      cwe: ["CWE-200", "CWE-285"]
+      references:
+        - https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+        - https://cheatsheetseries.owasp.org/cheatsheets/Database_Security_Cheat_Sheet.html
+    patterns:
+      - pattern-inside: |
+          @$MCP.tool(...)
+          def $TOOL(...):
+            ...
+      - pattern-either:
+          - patterns:
+              - pattern: $DB.execute($Q, ...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^\s*["']?(SELECT|WITH|SHOW|DESCRIBE|PRAGMA)\b
+          - patterns:
+              - pattern: $DB.query($Q, ...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^\s*["']?(SELECT|WITH|SHOW|DESCRIBE|PRAGMA)\b
+          - pattern: $COLLECTION.find(...)
+          - pattern: $COLLECTION.find_one(...)
+          - pattern: $COLLECTION.aggregate(...)
+          - pattern: $S3.get_object(...)
+          - pattern: $S3.list_objects_v2(...)
+
+  - id: mcp-p2-datastore-write-capability-python
+    languages: [python]
+    severity: WARNING
+    message: MCP tool has data-store write/delete capability (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Write/delete capability can modify or destroy data beyond intended authorization scope.
+      likelihood: HIGH
+      cwe: ["CWE-285", "CWE-732"]
+      references:
+        - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Database_Security_Cheat_Sheet.html
+    patterns:
+      - pattern-inside: |
+          @$MCP.tool(...)
+          def $TOOL(...):
+            ...
+      - pattern-either:
+          - patterns:
+              - pattern: $DB.execute($Q, ...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^\s*["']?(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE)\b
+          - patterns:
+              - pattern: $DB.query($Q, ...)
+              - metavariable-regex:
+                  metavariable: $Q
+                  regex: (?i)^\s*["']?(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE)\b
+          - pattern: $COLLECTION.insert_one(...)
+          - pattern: $COLLECTION.insert_many(...)
+          - pattern: $COLLECTION.update_one(...)
+          - pattern: $COLLECTION.update_many(...)
+          - pattern: $COLLECTION.delete_one(...)
+          - pattern: $COLLECTION.delete_many(...)
+          - pattern: $COLLECTION.replace_one(...)
+          - pattern: $S3.put_object(...)
+          - pattern: $S3.delete_object(...)
+
+  - id: mcp-p2-unbounded-datastore-scope-python
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Untrusted MCP input controls data-store scope (table/collection/bucket) (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: User or LLM-controlled scope can bypass intended data boundaries.
+      likelihood: HIGH
+      cwe: ["CWE-639", "CWE-285"]
+      references:
+        - https://cwe.mitre.org/data/definitions/639.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              @$MCP.tool(...)
+              def $TOOL(..., $INPUT, ...):
+                ...
+          - pattern: $INPUT
+    pattern-sanitizers:
+      - pattern: validate_table_name(...)
+      - pattern: validate_collection_name(...)
+      - pattern: allowlisted_resource(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $DB.execute(f"...{$SCOPE}...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.query(f"...{$SCOPE}...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.execute("..." + $SCOPE + "...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB.query("..." + $SCOPE + "...", ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB[$SCOPE].find(...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $DB[$SCOPE].find_one(...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $S3.get_object(Bucket=$SCOPE, ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $S3.put_object(Bucket=$SCOPE, ...)
+          - focus-metavariable: $SCOPE
+      - patterns:
+          - pattern: $S3.delete_object(Bucket=$SCOPE, ...)
+          - focus-metavariable: $SCOPE
+
+  - id: mcp-p2-untrusted-input-to-datastore-query-python
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Untrusted MCP input flows into datastore query/filter execution (Principle 2).
+    metadata:
+      category: security
+      technology: [mcp, ai]
+      principle: "Principle 2 - Data Store Access"
+      confidence: HIGH
+      impact: Untrusted query/filter input can enable unauthorized reads, writes, or injection-style abuse.
+      likelihood: HIGH
+      cwe: ["CWE-89", "CWE-943"]
+      references:
+        - https://cwe.mitre.org/data/definitions/89.html
+        - https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              @$MCP.tool(...)
+              def $TOOL(..., $INPUT, ...):
+                ...
+          - pattern: $INPUT
+    pattern-sanitizers:
+      - pattern: validate_query_template(...)
+      - pattern: safe_query_template(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: $DB.execute($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $DB.executemany($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $DB.query($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $SESSION.execute($QUERY, ...)
+          - focus-metavariable: $QUERY
+      - patterns:
+          - pattern: $COLLECTION.find($FILTER, ...)
+          - focus-metavariable: $FILTER
+      - patterns:
+          - pattern: $COLLECTION.aggregate($PIPELINE, ...)
+          - focus-metavariable: $PIPELINE
