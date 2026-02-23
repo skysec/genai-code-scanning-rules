@@ -1,0 +1,137 @@
+rules:
+  - id: mcp-data-store-access-dynamic
+    message: |
+      This function constructs database queries dynamically using user/LLM input.
+      Dynamic query construction in MCP tools can lead to security vulnerabilities:
+
+      - SQL injection through dynamic ORDER BY, WHERE, or column selection
+      - NoSQL injection through dynamic field names or query construction
+      - Unauthorized data access through dynamic table/collection names
+      - Information disclosure through dynamic query patterns
+
+      Even for read-only operations, dynamic query construction poses risks:
+      - LLMs can be manipulated to access unintended data through query manipulation
+      - Dynamic sorting/filtering can bypass intended access controls
+      - Query patterns may reveal schema information to attackers
+
+      This function should be reviewed for:
+      - Use of fmt.Sprintf() or string concatenation in SQL queries
+      - Dynamic field names, table names, or collection names
+      - User/LLM input used in query construction without validation
+      - Lack of allowlisting for dynamic components
+
+      Remediation:
+      1. Prefer static queries with parameterized values
+      2. If dynamic queries are necessary:
+         - Implement strict allowlisting for all dynamic components
+         - Validate field names, table names, and operators against predefined lists
+         - Never accept dynamic SQL keywords or operators from LLM/user input
+      3. Use parameterized queries (?, placeholders) instead of string formatting
+      4. Implement additional authorization checks
+
+      Example of vulnerable code:
+      ```go
+      func listUsersSorted(db *sql.DB, sortField string) ([]User, error) {
+          // ❌ VULNERABLE: sortField from LLM/user without validation
+          query := fmt.Sprintf("SELECT * FROM users ORDER BY %s", sortField)
+          return db.Query(query)
+      }
+      ```
+
+      Example secure implementation:
+      ```go
+      var ALLOWED_FIELDS = []string{"username", "email", "created_at"}
+
+      func listUsersSorted(db *sql.DB, sortField string) ([]User, error) {
+          // ✅ SECURE: Allowlist validation
+          found := false
+          for _, allowed := range ALLOWED_FIELDS {
+              if sortField == allowed {
+                  found = true
+                  break
+              }
+          }
+          if !found {
+              return nil, fmt.Errorf("invalid sort field")
+          }
+
+          // Safe to use after validation
+          query := fmt.Sprintf("SELECT * FROM users ORDER BY %s", sortField)
+          return db.Query(query)
+      }
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+        - go
+      cwe:
+        - "CWE-89: SQL Injection"
+        - "CWE-943: Improper Neutralization of Special Elements in Data Query Logic"
+        - "CWE-285: Improper Authorization"
+      owasp:
+        - "A03:2021 - Injection"
+        - "A01:2021 - Broken Access Control"
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/SQL_Injection
+        - https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html
+    severity: WARNING
+    languages:
+      - go
+    patterns:
+      # Match dynamic query construction
+      - pattern-either:
+          # ========== SQL Dynamic Queries (fmt.Sprintf) ==========
+          - pattern: $DB.Query(fmt.Sprintf(...), ...)
+          - pattern: $DB.Query(fmt.Sprintf(...))
+          - pattern: $DB.QueryRow(fmt.Sprintf(...), ...)
+          - pattern: $DB.QueryRow(fmt.Sprintf(...))
+          - pattern: $DB.Exec(fmt.Sprintf(...), ...)
+          - pattern: $DB.Exec(fmt.Sprintf(...))
+
+          # ========== MongoDB Dynamic Sort ==========
+          - patterns:
+              - pattern: |
+                  $OPTS := options.Find().SetSort(bson.D{{Key: $FIELD, ...}})
+              - metavariable-pattern:
+                  metavariable: $FIELD
+                  patterns:
+                      - pattern-not: |
+                          "..."
+
+          # ========== MongoDB Dynamic Filter Construction ==========
+          - patterns:
+              - pattern: |
+                  $FILTER := bson.M{$FIELD: ...}
+              - metavariable-pattern:
+                  metavariable: $FIELD
+                  patterns:
+                      - pattern-not: |
+                          "..."
+
+      # Exclude patterns with validation (allowlist check)
+      - pattern-not-inside: |
+          for ..., $ALLOWED := range $ALLOWED_LIST {
+              if $VAR == $ALLOWED {
+                  ...
+              }
+          }
+          ...
+      - pattern-not-inside: |
+          $FOUND := false
+          for ..., $ALLOWED := range $ALLOWED_LIST {
+              if $VAR == $ALLOWED {
+                  $FOUND = true
+                  ...
+              }
+          }
+          if !$FOUND {
+              ...
+          }
+          ...

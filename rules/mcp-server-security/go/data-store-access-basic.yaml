@@ -1,0 +1,145 @@
+rules:
+  - id: mcp-data-store-access-basic
+    message: |
+      This function accesses a data store (database, object store, cache, or data warehouse).
+
+      MCP tools with data store access require security review to ensure:
+      - Access is appropriately scoped and authorized
+      - Table/collection names are hardcoded or validated, not accepted dynamically
+      - Authentication credentials are not exposed
+      - Response content is sanitized before being returned to the LLM
+      - The tool follows the principle of least privilege
+
+      Data store access in MCP tools creates several risks:
+      - LLMs cannot reliably enforce row-level, object-level, or field-level authorization
+      - Prompt injection can manipulate the LLM to access or modify unintended data
+      - Data exfiltration to attacker-controlled endpoints
+      - Indirect prompt injection via attacker-controlled database content
+
+      Security Review Checklist:
+      - Is this tool necessary? Can it be replaced with a safer alternative?
+      - Does it access sensitive data? If yes, implement additional authorization
+      - Are write/delete operations necessary? If no, make the tool read-only
+      - Is access bounded to specific tables/collections? Use allowlists
+      - Are dynamic queries used? Implement validation and sanitization
+      - Is audit logging in place for all data access?
+      - Does the tool have more access than needed? Apply least privilege
+
+      This is an informational finding to help you inventory all MCP tools with data access.
+      Tools flagged here should be reviewed against the other data-store-access rules for
+      specific vulnerabilities (critical write operations, dynamic queries, etc.).
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+        - go
+      cwe:
+        - "CWE-285: Improper Authorization"
+        - "CWE-862: Missing Authorization"
+      owasp:
+        - "A01:2021 - Broken Access Control"
+      confidence: HIGH
+      impact: LOW
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+    severity: INFO
+    languages:
+      - go
+    pattern-either:
+      # ========== SQL Operations (database/sql) ==========
+      - pattern: $DB.Query(...)
+      - pattern: $DB.QueryRow(...)
+      - pattern: $DB.Exec(...)
+      - pattern: $DB.QueryContext(...)
+      - pattern: $DB.QueryRowContext(...)
+      - pattern: $DB.ExecContext(...)
+      - pattern: $DB.Prepare(...)
+      - pattern: $DB.PrepareContext(...)
+      - pattern: $STMT.Query(...)
+      - pattern: $STMT.QueryRow(...)
+      - pattern: $STMT.Exec(...)
+      - pattern: $ROW.Scan(...)
+      - pattern: $ROWS.Scan(...)
+
+      # ========== MongoDB Operations ==========
+      - pattern: $COLLECTION.Find(...)
+      - pattern: $COLLECTION.FindOne(...)
+      - pattern: $COLLECTION.FindOneAndUpdate(...)
+      - pattern: $COLLECTION.FindOneAndReplace(...)
+      - pattern: $COLLECTION.FindOneAndDelete(...)
+      - pattern: $COLLECTION.InsertOne(...)
+      - pattern: $COLLECTION.InsertMany(...)
+      - pattern: $COLLECTION.UpdateOne(...)
+      - pattern: $COLLECTION.UpdateMany(...)
+      - pattern: $COLLECTION.ReplaceOne(...)
+      - pattern: $COLLECTION.DeleteOne(...)
+      - pattern: $COLLECTION.DeleteMany(...)
+      - pattern: $COLLECTION.CountDocuments(...)
+      - pattern: $COLLECTION.Aggregate(...)
+      - pattern: $COLLECTION.Distinct(...)
+
+      # ========== S3 Operations ==========
+      - pattern: $S3.GetObject(...)
+      - pattern: $S3.PutObject(...)
+      - pattern: $S3.DeleteObject(...)
+      - pattern: $S3.DeleteObjects(...)
+      - pattern: $S3.ListObjectsV2(...)
+      - pattern: $S3.ListObjects(...)
+      - pattern: $S3.HeadObject(...)
+      - pattern: $S3.CopyObject(...)
+      - pattern: $S3.UploadPart(...)
+      - pattern: $CLIENT.GetObject(...)
+      - pattern: $CLIENT.PutObject(...)
+      - pattern: $CLIENT.DeleteObject(...)
+      - pattern: $CLIENT.ListObjectsV2(...)
+      - pattern: $CLIENT.HeadObject(...)
+
+      # ========== GORM Operations ==========
+      - pattern: $DB.Create(...)
+      - pattern: $DB.Save(...)
+      - pattern: $DB.Update(...)
+      - pattern: $DB.Updates(...)
+      - pattern: $DB.Delete(...)
+      - pattern: $DB.Find(...)
+      - pattern: $DB.First(...)
+      - pattern: $DB.Last(...)
+      - pattern: $DB.Take(...)
+      - pattern: $DB.Where(...)
+      - pattern: $DB.Model(...)
+      - pattern: $MODEL.Create(...)
+      - pattern: $MODEL.Update(...)
+      - pattern: $MODEL.Delete(...)
+
+      # ========== DynamoDB Operations ==========
+      - pattern: $DYNAMO.GetItem(...)
+      - pattern: $DYNAMO.PutItem(...)
+      - pattern: $DYNAMO.DeleteItem(...)
+      - pattern: $DYNAMO.UpdateItem(...)
+      - pattern: $DYNAMO.Query(...)
+      - pattern: $DYNAMO.Scan(...)
+      - pattern: $DYNAMO.BatchGetItem(...)
+      - pattern: $DYNAMO.BatchWriteItem(...)
+      - pattern: $TABLE.GetItem(...)
+      - pattern: $TABLE.PutItem(...)
+      - pattern: $TABLE.DeleteItem(...)
+      - pattern: $TABLE.UpdateItem(...)
+
+      # ========== Redis Operations ==========
+      - pattern: $REDIS.Get(...)
+      - pattern: $REDIS.Set(...)
+      - pattern: $REDIS.Del(...)
+      - pattern: $REDIS.HGet(...)
+      - pattern: $REDIS.HSet(...)
+      - pattern: $REDIS.HGetAll(...)
+      - pattern: $REDIS.LPush(...)
+      - pattern: $REDIS.RPush(...)
+      - pattern: $REDIS.LRange(...)
+      - pattern: $REDIS.SAdd(...)
+      - pattern: $REDIS.SMembers(...)
+      - pattern: $REDIS.ZAdd(...)
+      - pattern: $REDIS.ZRange(...)

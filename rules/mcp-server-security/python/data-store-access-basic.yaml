@@ -1,0 +1,169 @@
+rules:
+  - id: mcp-data-store-access-basic
+    message: |
+      This MCP tool accesses a data store (database, object store, cache, or data warehouse).
+
+      MCP tools with data store access require security review to ensure:
+      - Access is appropriately scoped and authorized
+      - URLs/connection strings are validated against allowlists
+      - Table/collection names are hardcoded or validated, not accepted dynamically
+      - Authentication credentials are not exposed
+      - Response content is sanitized before being returned to the LLM
+      - The tool follows the principle of least privilege
+
+      Data store access in MCP tools creates several risks:
+      - LLMs cannot reliably enforce row-level, object-level, or field-level authorization
+      - Prompt injection can manipulate the LLM to access or modify unintended data
+      - Data exfiltration to attacker-controlled endpoints
+      - Indirect prompt injection via attacker-controlled database content
+
+      Security Review Checklist:
+      - Is this tool necessary? Can it be replaced with a safer alternative?
+      - Does it access sensitive data? If yes, implement additional authorization
+      - Are write/delete operations necessary? If no, make the tool read-only
+      - Is access bounded to specific tables/collections? Use allowlists
+      - Are dynamic queries used? Implement validation and sanitization
+      - Is audit logging in place for all data access?
+      - Does the tool have more access than needed? Apply least privilege
+
+      This is an informational finding to help you inventory all MCP tools with data access.
+      Tools flagged here should be reviewed against the other data-store-access rules for
+      specific vulnerabilities (critical write operations, dynamic queries, etc.).
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-285: Improper Authorization"
+        - "CWE-862: Missing Authorization"
+      owasp:
+        - "A01:2021 - Broken Access Control"
+      confidence: HIGH
+      impact: LOW
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+    severity: INFO
+    languages:
+      - python
+    patterns:
+      # Match MCP tool decorators
+      - pattern-inside: |
+          @$SERVER.tool(...)
+          def $FUNC(...):
+            ...
+      # Match any data store operation
+      - pattern-either:
+          # ========== SQL Operations (sqlite3, psycopg2, mysql, etc.) ==========
+          - pattern: $CURSOR.execute(...)
+          - pattern: $CONN.execute(...)
+          - pattern: $CURSOR.fetchone(...)
+          - pattern: $CURSOR.fetchall(...)
+          - pattern: $CURSOR.fetchmany(...)
+
+          # ========== MongoDB Operations ==========
+          - pattern: $COLLECTION.find(...)
+          - pattern: $COLLECTION.find_one(...)
+          - pattern: $COLLECTION.count_documents(...)
+          - pattern: $COLLECTION.aggregate(...)
+          - pattern: $COLLECTION.distinct(...)
+          - pattern: $COLLECTION.delete_one(...)
+          - pattern: $COLLECTION.delete_many(...)
+          - pattern: $COLLECTION.update_one(...)
+          - pattern: $COLLECTION.update_many(...)
+          - pattern: $COLLECTION.replace_one(...)
+          - pattern: $COLLECTION.insert_one(...)
+          - pattern: $COLLECTION.insert_many(...)
+          - pattern: $COLLECTION.find_one_and_update(...)
+          - pattern: $COLLECTION.find_one_and_replace(...)
+          - pattern: $COLLECTION.find_one_and_delete(...)
+
+          # ========== S3 Operations ==========
+          - pattern: $S3.get_object(...)
+          - pattern: $S3.put_object(...)
+          - pattern: $S3.delete_object(...)
+          - pattern: $S3.delete_objects(...)
+          - pattern: $S3.list_objects_v2(...)
+          - pattern: $S3.list_objects(...)
+          - pattern: $S3.head_object(...)
+          - pattern: $S3.download_file(...)
+          - pattern: $S3.upload_file(...)
+          - pattern: $S3.upload_fileobj(...)
+          - pattern: $CLIENT.get_object(...)
+          - pattern: $CLIENT.put_object(...)
+          - pattern: $CLIENT.delete_object(...)
+          - pattern: $CLIENT.download_file(...)
+          - pattern: $CLIENT.upload_file(...)
+
+          # ========== Redis Operations ==========
+          - pattern: $REDIS.get(...)
+          - pattern: $REDIS.set(...)
+          - pattern: $REDIS.delete(...)
+          - pattern: $REDIS.hget(...)
+          - pattern: $REDIS.hset(...)
+          - pattern: $REDIS.hmget(...)
+          - pattern: $REDIS.hmset(...)
+          - pattern: $REDIS.hgetall(...)
+          - pattern: $REDIS.keys(...)
+          - pattern: $REDIS.lpush(...)
+          - pattern: $REDIS.rpush(...)
+          - pattern: $REDIS.lpop(...)
+          - pattern: $REDIS.rpop(...)
+          - pattern: $REDIS.lrange(...)
+          - pattern: $REDIS.sadd(...)
+          - pattern: $REDIS.smembers(...)
+          - pattern: $REDIS.zadd(...)
+          - pattern: $REDIS.zrange(...)
+
+          # ========== SQLAlchemy Operations ==========
+          - pattern: $SESSION.execute(...)
+          - pattern: $SESSION.query(...)
+          - pattern: $SESSION.add(...)
+          - pattern: $SESSION.delete(...)
+          - pattern: $SESSION.commit(...)
+          - pattern: $QUERY.all(...)
+          - pattern: $QUERY.first(...)
+          - pattern: $QUERY.one(...)
+          - pattern: $QUERY.filter(...)
+
+          # ========== DynamoDB Operations ==========
+          - pattern: $TABLE.get_item(...)
+          - pattern: $TABLE.put_item(...)
+          - pattern: $TABLE.delete_item(...)
+          - pattern: $TABLE.update_item(...)
+          - pattern: $TABLE.query(...)
+          - pattern: $TABLE.scan(...)
+          - pattern: $DYNAMODB.get_item(...)
+          - pattern: $DYNAMODB.put_item(...)
+          - pattern: $DYNAMODB.delete_item(...)
+          - pattern: $DYNAMODB.update_item(...)
+
+          # ========== Elasticsearch Operations ==========
+          - pattern: $ES.search(...)
+          - pattern: $ES.index(...)
+          - pattern: $ES.delete(...)
+          - pattern: $ES.update(...)
+          - pattern: $ES.get(...)
+
+          # ========== Google Cloud Storage ==========
+          - pattern: $BUCKET.blob(...)
+          - pattern: $BLOB.download_as_string(...)
+          - pattern: $BLOB.upload_from_string(...)
+          - pattern: $BLOB.delete(...)
+
+          # ========== Azure Blob Storage ==========
+          - pattern: $BLOB_CLIENT.download_blob(...)
+          - pattern: $BLOB_CLIENT.upload_blob(...)
+          - pattern: $BLOB_CLIENT.delete_blob(...)
+
+      # Exclude HTTP library calls (requests, httpx, urllib, etc.)
+      - pattern-not: requests.get(...)
+      - pattern-not: requests.post(...)
+      - pattern-not: requests.put(...)
+      - pattern-not: requests.delete(...)
+      - pattern-not: $HTTP.get(...)
+      - pattern-not: $HTTP.post(...)

@@ -1,0 +1,208 @@
+rules:
+  - id: mcp-data-store-access-critical
+    message: |
+      CRITICAL: This MCP tool performs write, update, or delete operations on data stores (databases, object stores, etc.).
+      MCP tools with write/delete capabilities pose severe security risks because:
+
+      - LLMs cannot reliably enforce row-level, object-level, or field-level authorization
+      - Prompt injection can manipulate the LLM to modify or delete unintended data
+      - Write operations can lead to data corruption, privilege escalation, or data loss
+      - Unbounded access (dynamic table/collection names) amplifies the risk
+
+      This tool can be abused to:
+      - Delete sensitive records or entire tables/collections
+      - Modify critical data (user roles, prices, permissions, etc.)
+      - Insert malicious or unauthorized data
+      - Exfiltrate data through write operations to attacker-controlled locations
+
+      Remediation:
+      1. Prefer read-only MCP tools whenever possible
+      2. If write operations are necessary:
+         - Implement strict validation of all inputs
+         - Use allowlists for table/collection names (never accept dynamic names)
+         - Enforce business logic constraints (e.g., users can only modify their own data)
+         - Implement audit logging for all write operations
+         - Add confirmation prompts for destructive operations
+      3. Consider moving write operations outside of MCP tool scope
+      4. Implement additional authorization checks beyond LLM decision-making
+
+      Example secure implementation:
+      ```python
+      ALLOWED_TABLES = ['user_preferences', 'user_settings']
+
+      @server.tool()
+      def update_user_preference(user_id: int, preference_key: str, value: str):
+          # Validate table is in allowlist
+          table = 'user_preferences'
+          if table not in ALLOWED_TABLES:
+              return {"error": "Unauthorized table access"}
+
+          # Validate preference key
+          allowed_keys = ['theme', 'language', 'timezone']
+          if preference_key not in allowed_keys:
+              return {"error": "Invalid preference key"}
+
+          # Use parameterized query with fixed table name
+          conn = sqlite3.connect('app.db')
+          cursor = conn.cursor()
+          cursor.execute(
+              "UPDATE user_preferences SET value = ? WHERE user_id = ? AND key = ?",
+              (value, user_id, preference_key)
+          )
+          conn.commit()
+
+          # Audit log
+          log_write_operation(user_id, table, 'UPDATE')
+
+          return {"success": True}
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-285: Improper Authorization"
+        - "CWE-862: Missing Authorization"
+        - "CWE-94: Improper Control of Generation of Code"
+      owasp:
+        - "A01:2021 - Broken Access Control"
+        - "A03:2021 - Injection"
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+        - https://owasp.org/www-project-top-10-for-large-language-model-applications/
+    severity: ERROR
+    languages:
+      - python
+    patterns:
+      # Match MCP tool decorators
+      - pattern-inside: |
+          @$SERVER.tool(...)
+          def $FUNC(...):
+            ...
+      # Match write/delete/update operations within the tool
+      - pattern-either:
+          # ========== SQL Operations (using regex to match SQL keywords) ==========
+          - patterns:
+              - pattern-either:
+                  - pattern: $CURSOR.execute($SQL, ...)
+                  - pattern: $CURSOR.execute($SQL)
+                  - pattern: $CONN.execute($SQL, ...)
+                  - pattern: $CONN.execute($SQL)
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?i).*(DELETE|UPDATE|INSERT|DROP|ALTER|CREATE\s+TABLE|TRUNCATE).*
+
+          # ========== Dynamic Table Names (Unbounded Access) ==========
+          # f-string with variable in FROM clause
+          - pattern: $CURSOR.execute(f"... FROM {$VAR} ...", ...)
+          - pattern: $CURSOR.execute(f'... FROM {$VAR} ...', ...)
+          # f-string with variable as table name in DELETE
+          - pattern: $CURSOR.execute(f"DELETE FROM {$TABLE} ...", ...)
+          - pattern: $CURSOR.execute(f'DELETE FROM {$TABLE} ...', ...)
+          # f-string with variable as table name in UPDATE
+          - pattern: $CURSOR.execute(f"UPDATE {$TABLE} ...", ...)
+          - pattern: $CURSOR.execute(f'UPDATE {$TABLE} ...', ...)
+          # f-string with variable as table name in INSERT
+          - pattern: $CURSOR.execute(f"INSERT INTO {$TABLE} ...", ...)
+          - pattern: $CURSOR.execute(f'INSERT INTO {$TABLE} ...', ...)
+          # String format with variable
+          - pattern: $CURSOR.execute("... FROM {} ...".format($VAR), ...)
+          - pattern: $CURSOR.execute("... FROM %s ...".format($VAR), ...)
+
+          # ========== MongoDB DELETE Operations ==========
+          - pattern: $COLLECTION.delete_one(...)
+          - pattern: $COLLECTION.delete_many(...)
+          - pattern: $COLLECTION.remove(...)
+          - pattern: $DB.collection.delete_one(...)
+          - pattern: $DB.collection.delete_many(...)
+
+          # ========== MongoDB UPDATE Operations ==========
+          - pattern: $COLLECTION.update_one(...)
+          - pattern: $COLLECTION.update_many(...)
+          - pattern: $COLLECTION.replace_one(...)
+          - pattern: $COLLECTION.find_one_and_update(...)
+          - pattern: $COLLECTION.find_one_and_replace(...)
+          - pattern: $DB.collection.update_one(...)
+          - pattern: $DB.collection.update_many(...)
+
+          # ========== MongoDB INSERT Operations ==========
+          - pattern: $COLLECTION.insert_one(...)
+          - pattern: $COLLECTION.insert_many(...)
+          - pattern: $DB.collection.insert_one(...)
+          - pattern: $DB.collection.insert_many(...)
+
+          # ========== MongoDB Unbounded Collection Access ==========
+          - pattern: $DB[$COLLECTION_VAR].delete_one(...)
+          - pattern: $DB[$COLLECTION_VAR].delete_many(...)
+          - pattern: $DB[$COLLECTION_VAR].update_one(...)
+          - pattern: $DB[$COLLECTION_VAR].update_many(...)
+          - pattern: $DB[$COLLECTION_VAR].insert_one(...)
+          - pattern: $DB[$COLLECTION_VAR].insert_many(...)
+
+          # ========== S3 DELETE Operations ==========
+          - pattern: $S3.delete_object(...)
+          - pattern: $S3.delete_objects(...)
+          - pattern: $CLIENT.delete_object(...)
+          - pattern: $CLIENT.delete_objects(...)
+
+          # ========== S3 WRITE Operations ==========
+          - pattern: $S3.put_object(...)
+          - pattern: $S3.upload_file(...)
+          - pattern: $S3.upload_fileobj(...)
+          - pattern: $CLIENT.put_object(...)
+          - pattern: $CLIENT.upload_file(...)
+          - pattern: $CLIENT.upload_fileobj(...)
+
+          # ========== SQLAlchemy ORM DELETE ==========
+          - pattern: delete($TABLE)
+          - pattern: $SESSION.delete(...)
+          - pattern: $SESSION.execute(delete(...))
+          - pattern: $QUERY.delete(...)
+
+          # ========== SQLAlchemy ORM UPDATE ==========
+          - pattern: update($TABLE)
+          - pattern: $SESSION.execute(update(...))
+          - pattern: $QUERY.update(...)
+
+          # ========== SQLAlchemy ORM INSERT ==========
+          - pattern: $SESSION.add(...)
+          - pattern: $SESSION.add_all(...)
+          - pattern: $SESSION.bulk_insert_mappings(...)
+          - pattern: $SESSION.bulk_save_objects(...)
+
+          # ========== DynamoDB DELETE ==========
+          - pattern: $TABLE.delete_item(...)
+          - pattern: $DYNAMODB.delete_item(...)
+
+          # ========== DynamoDB UPDATE ==========
+          - pattern: $TABLE.update_item(...)
+          - pattern: $DYNAMODB.update_item(...)
+
+          # ========== DynamoDB WRITE ==========
+          - pattern: $TABLE.put_item(...)
+          - pattern: $DYNAMODB.put_item(...)
+          - pattern: $TABLE.batch_write_item(...)
+
+          # ========== Redis DELETE ==========
+          - pattern: $REDIS.delete(...)
+          - pattern: $REDIS.unlink(...)
+          - pattern: $REDIS.flushdb(...)
+          - pattern: $REDIS.flushall(...)
+
+          # ========== Redis WRITE ==========
+          - pattern: $REDIS.set(...)
+          - pattern: $REDIS.mset(...)
+          - pattern: $REDIS.setex(...)
+          - pattern: $REDIS.hset(...)
+          - pattern: $REDIS.hmset(...)
+          - pattern: $REDIS.lpush(...)
+          - pattern: $REDIS.rpush(...)
+          - pattern: $REDIS.sadd(...)
+          - pattern: $REDIS.zadd(...)

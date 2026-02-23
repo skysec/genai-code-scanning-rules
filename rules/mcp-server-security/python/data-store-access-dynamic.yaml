@@ -1,0 +1,154 @@
+rules:
+  - id: mcp-data-store-access-dynamic
+    message: |
+      This MCP tool constructs database queries dynamically using user/LLM input.
+      Dynamic query construction in MCP tools can lead to security vulnerabilities:
+
+      - SQL injection through dynamic ORDER BY, WHERE, or column selection
+      - NoSQL injection through dynamic field names or query construction
+      - Unauthorized data access through dynamic table/collection names
+      - Information disclosure through dynamic query patterns
+
+      Even for read-only operations, dynamic query construction poses risks:
+      - LLMs can be manipulated to access unintended data through query manipulation
+      - Dynamic sorting/filtering can bypass intended access controls
+      - Query patterns may reveal schema information to attackers
+
+      This tool should be reviewed for:
+      - Use of f-strings, .format(), or % formatting in SQL queries
+      - Dynamic field names, table names, or collection names
+      - User/LLM input used in query construction without validation
+      - Lack of allowlisting for dynamic components
+
+      Remediation:
+      1. Prefer static queries with parameterized values
+      2. If dynamic queries are necessary:
+         - Implement strict allowlisting for all dynamic components
+         - Validate field names, table names, and operators against predefined lists
+         - Never accept dynamic SQL keywords or operators from LLM/user input
+      3. Use parameterized queries (?, placeholders) instead of string formatting
+      4. Implement additional authorization checks
+
+      Example of vulnerable code:
+      ```python
+      @server.tool()
+      def list_users_sorted(sort_field: str):
+          # ❌ VULNERABLE: sort_field from LLM/user without validation
+          query = f"SELECT * FROM users ORDER BY {sort_field}"
+          return cursor.execute(query).fetchall()
+      ```
+
+      Example secure implementation:
+      ```python
+      @server.tool()
+      def list_users_sorted(sort_field: str):
+          # ✅ SECURE: Allowlist validation
+          allowed_fields = ['username', 'email', 'created_at']
+          if sort_field not in allowed_fields:
+              return {"error": "Invalid sort field"}
+
+          # Safe to use after validation
+          query = f"SELECT * FROM users ORDER BY {sort_field}"
+          return cursor.execute(query).fetchall()
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+      cwe:
+        - "CWE-89: SQL Injection"
+        - "CWE-943: Improper Neutralization of Special Elements in Data Query Logic"
+        - "CWE-285: Improper Authorization"
+      owasp:
+        - "A03:2021 - Injection"
+        - "A01:2021 - Broken Access Control"
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/SQL_Injection
+        - https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html
+    severity: WARNING
+    languages:
+      - python
+    patterns:
+      # Match MCP tool decorators
+      - pattern-inside: |
+          @$SERVER.tool(...)
+          def $FUNC(...):
+            ...
+      # Match dynamic query construction within the tool
+      - pattern-either:
+          # ========== SQL Dynamic Queries (f-strings) ==========
+          - pattern: $CURSOR.execute(f"...", ...)
+          - pattern: $CURSOR.execute(f'...', ...)
+          - pattern: $CURSOR.execute(f"...")
+          - pattern: $CURSOR.execute(f'...')
+          - pattern: $CONN.execute(f"...", ...)
+          - pattern: $CONN.execute(f'...', ...)
+          - pattern: $CONN.execute(f"...")
+          - pattern: $CONN.execute(f'...')
+
+          # ========== SQL Dynamic Queries (.format()) ==========
+          - pattern: $CURSOR.execute("...".format(...), ...)
+          - pattern: $CURSOR.execute('...'.format(...), ...)
+          - pattern: $CURSOR.execute("...".format(...))
+          - pattern: $CURSOR.execute('...'.format(...))
+          - pattern: $CONN.execute("...".format(...), ...)
+          - pattern: $CONN.execute('...'.format(...), ...)
+
+          # ========== SQL Dynamic Queries (% formatting) ==========
+          - pattern: $CURSOR.execute("... %s ..." % ..., ...)
+          - pattern: $CURSOR.execute('... %s ...' % ..., ...)
+          - pattern: $CURSOR.execute("... %s ..." % ...)
+          - pattern: $CURSOR.execute('... %s ...' % ...)
+          - pattern: $CONN.execute("... %s ..." % ..., ...)
+          - pattern: $CONN.execute('... %s ...' % ..., ...)
+
+          # ========== MongoDB Dynamic Sort ==========
+          - patterns:
+              - pattern-either:
+                  - pattern: $COLLECTION.find(...).sort($FIELD, ...)
+                  - pattern: $COLLECTION.find().sort($FIELD, ...)
+              # Exclude hardcoded string literals
+              - metavariable-pattern:
+                  metavariable: $FIELD
+                  patterns:
+                      - pattern-not: "..."
+                      - pattern-not: '...'
+
+          # ========== MongoDB Dynamic Collection Access ==========
+          - pattern: $DB[$COLLECTION_VAR].find(...)
+          - pattern: $DB[$COLLECTION_VAR].find_one(...)
+          - pattern: $DB[$COLLECTION_VAR].aggregate(...)
+          - pattern: $DB[$COLLECTION_VAR].count_documents(...)
+
+          # ========== MongoDB Dynamic Aggregation ==========
+          - pattern: $COLLECTION.aggregate($PIPELINE)
+
+          # ========== SQLAlchemy Dynamic Text Queries ==========
+          - pattern: $SESSION.execute(text(f"..."))
+          - pattern: $SESSION.execute(text(f'...'))
+          - pattern: $SESSION.execute(text("...".format(...)))
+          - pattern: $SESSION.execute(text('...'.format(...)))
+          - pattern: text(f"...")
+          - pattern: text(f'...')
+
+      # Exclude patterns with validation (allowlist check)
+      - pattern-not-inside: |
+          if $FIELD not in $ALLOWED_LIST:
+            ...
+          ...
+      - pattern-not-inside: |
+          if $VAR not in $ALLOWED:
+            ...
+          ...
+      - pattern-not-inside: |
+          $ALLOWED_FIELDS = [...]
+          ...
+          if $FIELD not in $ALLOWED_FIELDS:
+            ...
+          ...

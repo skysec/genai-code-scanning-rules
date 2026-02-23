@@ -1,0 +1,187 @@
+rules:
+  - id: mcp-data-store-access-basic
+    message: |
+      This function accesses a data store (database, object storage, data warehouse).
+
+      Model Context Protocol (MCP) tools that access data stores should be carefully reviewed
+      for security implications, even for read-only operations:
+
+      - LLMs cannot understand or enforce row-level, object-level, or field-level authorization
+      - Read access may expose sensitive data beyond what the LLM should access
+      - Authorization decisions are made by the LLM, which can be manipulated through prompt injection
+      - Data exposure through LLM responses may violate compliance requirements (GDPR, HIPAA, etc.)
+
+      This is an informational finding to create an inventory of all data store access in MCP tools.
+      Each instance should be reviewed to ensure:
+      1. Access is scoped to the minimum necessary data
+      2. Additional authorization checks are implemented beyond LLM decisions
+      3. Sensitive fields are filtered or masked when appropriate
+      4. Compliance requirements are met for data access and export
+      5. Audit logging is in place for data access operations
+
+      Detected patterns include:
+      - SQL database operations (SELECT, INSERT, UPDATE, DELETE, etc.)
+      - NoSQL operations (MongoDB, DynamoDB, etc.)
+      - Object storage operations (S3, GCS, Azure Blob)
+      - ORM operations (Prisma, TypeORM, Sequelize)
+      - Cache operations (Redis, Memcached)
+
+      Consider:
+      - Using read-only database replicas for LLM queries
+      - Implementing row-level security in the database
+      - Adding authorization checks before data access
+      - Filtering sensitive fields from query results
+      - Using database views with limited columns instead of direct table access
+      - Implementing rate limiting to prevent data exfiltration
+      - Logging all data access for audit purposes
+
+      Example of data exposure risk:
+      ```typescript
+      // ❌ RISK: LLM can access all user data including sensitive fields
+      async function getUser(client: Client, userId: string) {
+          const result = await client.query('SELECT * FROM users WHERE id = $1', [userId]);
+          return result.rows[0];  // Returns password_hash, SSN, etc.
+      }
+      ```
+
+      Better implementation:
+      ```typescript
+      // ✅ BETTER: Limited to specific fields, additional authorization
+      async function getUser(client: Client, userId: string, requesterId: string) {
+          // Verify requester has permission to access this user
+          if (userId !== requesterId && !await isAdmin(requesterId)) {
+              throw new Error('Unauthorized');
+          }
+
+          // Only return non-sensitive fields
+          const result = await client.query(
+              'SELECT id, username, email, created_at FROM users WHERE id = $1',
+              [userId]
+          );
+          return result.rows[0];
+      }
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+        - typescript
+        - javascript
+      cwe:
+        - "CWE-285: Improper Authorization"
+        - "CWE-359: Exposure of Private Personal Information to an Unauthorized Actor"
+      owasp:
+        - "A01:2021 - Broken Access Control"
+        - "A03:2021 - Injection"
+      confidence: HIGH
+      impact: LOW
+      likelihood: LOW
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-project-top-10-for-large-language-model-applications/
+    severity: INFO
+    languages:
+      - typescript
+      - javascript
+    pattern-either:
+      # ========== SQL Operations (pg, mysql, sqlite, etc.) ==========
+      - pattern: $CLIENT.query(...)
+      - pattern: await $CLIENT.query(...)
+      - pattern: $CLIENT.execute(...)
+      - pattern: await $CLIENT.execute(...)
+      - pattern: $POOL.query(...)
+      - pattern: await $POOL.query(...)
+
+      # ========== MongoDB Operations ==========
+      - pattern: $COLLECTION.find(...)
+      - pattern: $COLLECTION.findOne(...)
+      - pattern: $COLLECTION.insertOne(...)
+      - pattern: $COLLECTION.insertMany(...)
+      - pattern: $COLLECTION.updateOne(...)
+      - pattern: $COLLECTION.updateMany(...)
+      - pattern: $COLLECTION.replaceOne(...)
+      - pattern: $COLLECTION.deleteOne(...)
+      - pattern: $COLLECTION.deleteMany(...)
+      - pattern: $COLLECTION.countDocuments(...)
+      - pattern: $COLLECTION.aggregate(...)
+      - pattern: $COLLECTION.distinct(...)
+      - pattern: await $COLLECTION.find(...)
+      - pattern: await $COLLECTION.findOne(...)
+      - pattern: await $COLLECTION.insertOne(...)
+      - pattern: await $COLLECTION.insertMany(...)
+      - pattern: await $COLLECTION.updateOne(...)
+      - pattern: await $COLLECTION.updateMany(...)
+      - pattern: await $COLLECTION.replaceOne(...)
+      - pattern: await $COLLECTION.deleteOne(...)
+      - pattern: await $COLLECTION.deleteMany(...)
+      - pattern: await $COLLECTION.countDocuments(...)
+      - pattern: await $COLLECTION.aggregate(...)
+
+      # ========== S3 Operations ==========
+      - pattern: new GetObjectCommand(...)
+      - pattern: new PutObjectCommand(...)
+      - pattern: new DeleteObjectCommand(...)
+      - pattern: new ListObjectsV2Command(...)
+      - pattern: new HeadObjectCommand(...)
+      - pattern: new CopyObjectCommand(...)
+      - pattern: $S3.send(...)
+      - pattern: await $S3.send(...)
+
+      # ========== Prisma Operations ==========
+      - pattern: $PRISMA.$MODEL.findMany(...)
+      - pattern: $PRISMA.$MODEL.findUnique(...)
+      - pattern: $PRISMA.$MODEL.findFirst(...)
+      - pattern: $PRISMA.$MODEL.create(...)
+      - pattern: $PRISMA.$MODEL.createMany(...)
+      - pattern: $PRISMA.$MODEL.update(...)
+      - pattern: $PRISMA.$MODEL.updateMany(...)
+      - pattern: $PRISMA.$MODEL.delete(...)
+      - pattern: $PRISMA.$MODEL.deleteMany(...)
+      - pattern: $PRISMA.$MODEL.count(...)
+      - pattern: $PRISMA.$MODEL.aggregate(...)
+      - pattern: await $PRISMA.$MODEL.findMany(...)
+      - pattern: await $PRISMA.$MODEL.findUnique(...)
+      - pattern: await $PRISMA.$MODEL.findFirst(...)
+      - pattern: await $PRISMA.$MODEL.create(...)
+      - pattern: await $PRISMA.$MODEL.createMany(...)
+      - pattern: await $PRISMA.$MODEL.update(...)
+      - pattern: await $PRISMA.$MODEL.updateMany(...)
+      - pattern: await $PRISMA.$MODEL.delete(...)
+      - pattern: await $PRISMA.$MODEL.deleteMany(...)
+      - pattern: await $PRISMA.$MODEL.count(...)
+      - pattern: await $PRISMA.$MODEL.aggregate(...)
+
+      # ========== DynamoDB Operations ==========
+      - pattern: new GetItemCommand(...)
+      - pattern: new PutItemCommand(...)
+      - pattern: new DeleteItemCommand(...)
+      - pattern: new UpdateItemCommand(...)
+      - pattern: new QueryCommand(...)
+      - pattern: new ScanCommand(...)
+      - pattern: new BatchGetItemCommand(...)
+      - pattern: new BatchWriteItemCommand(...)
+      - pattern: $DYNAMO.send(...)
+      - pattern: await $DYNAMO.send(...)
+
+      # ========== Redis Operations ==========
+      - pattern: $REDIS.get(...)
+      - pattern: $REDIS.set(...)
+      - pattern: $REDIS.del(...)
+      - pattern: $REDIS.hget(...)
+      - pattern: $REDIS.hset(...)
+      - pattern: $REDIS.hgetall(...)
+      - pattern: $REDIS.lpush(...)
+      - pattern: $REDIS.rpush(...)
+      - pattern: $REDIS.lrange(...)
+      - pattern: $REDIS.sadd(...)
+      - pattern: $REDIS.smembers(...)
+      - pattern: $REDIS.zadd(...)
+      - pattern: $REDIS.zrange(...)
+      - pattern: await $REDIS.get(...)
+      - pattern: await $REDIS.set(...)
+      - pattern: await $REDIS.del(...)
+      - pattern: await $REDIS.hget(...)
+      - pattern: await $REDIS.hset(...)
+      - pattern: await $REDIS.hgetall(...)

@@ -1,0 +1,128 @@
+rules:
+  - id: mcp-data-store-access-dynamic
+    message: |
+      This function constructs database queries dynamically using user/LLM input.
+      Dynamic query construction in MCP tools can lead to security vulnerabilities:
+
+      - SQL injection through dynamic ORDER BY, WHERE, or column selection
+      - NoSQL injection through dynamic field names or query construction
+      - Unauthorized data access through dynamic table/collection names
+      - Information disclosure through dynamic query patterns
+
+      Even for read-only operations, dynamic query construction poses risks:
+      - LLMs can be manipulated to access unintended data through query manipulation
+      - Dynamic sorting/filtering can bypass intended access controls
+      - Query patterns may reveal schema information to attackers
+
+      This function should be reviewed for:
+      - Use of template literals with variables in SQL queries
+      - Dynamic field names, table names, or collection names
+      - User/LLM input used in query construction without validation
+      - Lack of allowlisting for dynamic components
+
+      Remediation:
+      1. Prefer static queries with parameterized values
+      2. If dynamic queries are necessary:
+         - Implement strict allowlisting for all dynamic components
+         - Validate field names, table names, and operators against predefined lists
+         - Never accept dynamic SQL keywords or operators from LLM/user input
+      3. Use parameterized queries ($1, $2, ?) instead of template literals
+      4. Implement additional authorization checks
+
+      Example of vulnerable code:
+      ```typescript
+      async function listUsersSorted(client: Client, sortField: string) {
+          // ❌ VULNERABLE: sortField from LLM/user without validation
+          const query = `SELECT * FROM users ORDER BY ${sortField}`;
+          return await client.query(query);
+      }
+      ```
+
+      Example secure implementation:
+      ```typescript
+      const ALLOWED_FIELDS = ['username', 'email', 'created_at'];
+
+      async function listUsersSorted(client: Client, sortField: string) {
+          // ✅ SECURE: Allowlist validation
+          if (!ALLOWED_FIELDS.includes(sortField)) {
+              throw new Error('Invalid sort field');
+          }
+
+          // Safe to use after validation
+          const query = `SELECT * FROM users ORDER BY ${sortField}`;
+          return await client.query(query);
+      }
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+        - typescript
+        - javascript
+      cwe:
+        - "CWE-89: SQL Injection"
+        - "CWE-943: Improper Neutralization of Special Elements in Data Query Logic"
+        - "CWE-285: Improper Authorization"
+      owasp:
+        - "A03:2021 - Injection"
+        - "A01:2021 - Broken Access Control"
+      confidence: MEDIUM
+      impact: MEDIUM
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-community/attacks/SQL_Injection
+        - https://cheatsheetseries.owasp.org/cheatsheets/Query_Parameterization_Cheat_Sheet.html
+    severity: WARNING
+    languages:
+      - typescript
+      - javascript
+    pattern-either:
+      # ========== SQL Template Literal Queries ==========
+      - patterns:
+          - pattern-either:
+              - pattern: $CLIENT.query(`...${...}...`, ...)
+              - pattern: $CLIENT.query(`...${...}...`)
+              - pattern: await $CLIENT.query(`...${...}...`, ...)
+              - pattern: await $CLIENT.query(`...${...}...`)
+          - pattern-not-inside: |
+              if (!$ALLOWED.includes($VAR)) {
+                  ...
+              }
+              ...
+
+      # ========== MongoDB Dynamic Sort/Filter (Bracket Notation) ==========
+      - patterns:
+          - pattern: $OBJ[$VAR] = $VALUE
+          - metavariable-pattern:
+              metavariable: $VAR
+              patterns:
+                - pattern-not: |
+                    "..."
+                - pattern-not: |
+                    '...'
+          - pattern-not-inside: |
+              if (!$ALLOWED.includes($VAR)) {
+                  ...
+              }
+              ...
+
+      # ========== MongoDB Dynamic Collection Access ==========
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.collection($VAR)
+              - pattern: await $DB.collection($VAR)
+          - metavariable-pattern:
+              metavariable: $VAR
+              patterns:
+                - pattern-not: |
+                    "..."
+                - pattern-not: |
+                    '...'
+          - pattern-not-inside: |
+              if (!$ALLOWED.includes($VAR)) {
+                  ...
+              }
+              ...

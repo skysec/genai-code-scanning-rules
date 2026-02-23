@@ -1,0 +1,186 @@
+rules:
+  - id: mcp-data-store-access-critical
+    message: |
+      This function performs critical data store operations (write/delete/modify) or
+      provides unbounded access to database tables/collections.
+
+      In Model Context Protocol (MCP) servers, tools that perform write/delete operations
+      or access arbitrary tables/collections pose significant security risks:
+
+      - LLMs cannot understand or enforce row-level, object-level, or field-level authorization
+      - A single malicious or manipulated prompt could delete/modify critical data
+      - Unbounded table/collection access allows LLMs to access any data in the database
+      - Write operations may violate business logic or data integrity constraints
+
+      Detected patterns:
+      - SQL DELETE, UPDATE, INSERT, DROP, ALTER, CREATE TABLE, TRUNCATE statements
+      - NoSQL delete, update, insert, replace operations (MongoDB, etc.)
+      - Object store delete/write operations (S3, GCS, Azure Blob)
+      - ORM write/delete operations (Prisma, TypeORM, Sequelize)
+      - Dynamic table/collection names from user/LLM input (unbounded access)
+
+      This function should be carefully reviewed and potentially redesigned:
+      1. Consider if write/delete capabilities are absolutely necessary
+      2. Implement strict scoping to specific tables/collections
+      3. Add additional authorization checks beyond what the LLM provides
+      4. Use database-level access controls and constraints
+      5. Implement audit logging for all write operations
+      6. Consider using read-only database replicas for LLM queries
+
+      For unbounded access patterns (dynamic table/collection names):
+      - Replace dynamic names with allowlisted, predefined options
+      - Validate inputs against strict allowlists before database operations
+      - Never accept table/collection names directly from LLM/user input
+
+      Example of critical vulnerability:
+      ```typescript
+      // ❌ CRITICAL: Direct delete with LLM-provided ID
+      async function deleteUser(client: Client, userId: string) {
+          await client.query('DELETE FROM users WHERE id = $1', [userId]);
+      }
+
+      // ❌ CRITICAL: Unbounded table access
+      async function queryTable(client: Client, tableName: string) {
+          await client.query(`SELECT * FROM ${tableName}`);
+      }
+      ```
+
+      Safer alternatives:
+      ```typescript
+      // ✅ BETTER: Read-only with strict scoping
+      async function getUserInfo(client: Client, userId: string) {
+          // Restrict to specific user's own data
+          return await client.query(
+              'SELECT id, username, email FROM users WHERE id = $1',
+              [userId]
+          );
+      }
+
+      // ✅ BETTER: Predefined table list
+      const ALLOWED_TABLES = { users: 'users_view', products: 'products_view' };
+      async function queryTable(client: Client, tableKey: string) {
+          const tableName = ALLOWED_TABLES[tableKey];
+          if (!tableName) throw new Error('Invalid table');
+          return await client.query(`SELECT * FROM ${tableName}`);
+      }
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+        - typescript
+        - javascript
+      cwe:
+        - "CWE-285: Improper Authorization"
+        - "CWE-732: Incorrect Permission Assignment for Critical Resource"
+        - "CWE-250: Execution with Unnecessary Privileges"
+      owasp:
+        - "A01:2021 - Broken Access Control"
+        - "A03:2021 - Injection"
+      confidence: HIGH
+      impact: HIGH
+      likelihood: MEDIUM
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://owasp.org/www-project-top-10-for-large-language-model-applications/
+    severity: ERROR
+    languages:
+      - typescript
+      - javascript
+    patterns:
+      - pattern-either:
+          # ========== SQL Write Operations (using regex to match SQL keywords) ==========
+          - patterns:
+              - pattern-either:
+                  - pattern: $CLIENT.query($SQL, ...)
+                  - pattern: $CLIENT.query($SQL)
+                  - pattern: await $CLIENT.query($SQL, ...)
+                  - pattern: await $CLIENT.query($SQL)
+              - metavariable-regex:
+                  metavariable: $SQL
+                  regex: (?i).*(DELETE|UPDATE|INSERT|DROP|ALTER|CREATE\s+TABLE|TRUNCATE).*
+
+          # ========== Template Literal SQL (unbounded access) ==========
+          - pattern: $CLIENT.query(`...${...}...`, ...)
+          - pattern: $CLIENT.query(`...${...}...`)
+          - pattern: await $CLIENT.query(`...${...}...`, ...)
+          - pattern: await $CLIENT.query(`...${...}...`)
+
+          # ========== MongoDB DELETE Operations ==========
+          - pattern: $COLLECTION.deleteOne(...)
+          - pattern: $COLLECTION.deleteMany(...)
+          - pattern: await $COLLECTION.deleteOne(...)
+          - pattern: await $COLLECTION.deleteMany(...)
+
+          # ========== MongoDB UPDATE Operations ==========
+          - pattern: $COLLECTION.updateOne(...)
+          - pattern: $COLLECTION.updateMany(...)
+          - pattern: $COLLECTION.replaceOne(...)
+          - pattern: await $COLLECTION.updateOne(...)
+          - pattern: await $COLLECTION.updateMany(...)
+          - pattern: await $COLLECTION.replaceOne(...)
+
+          # ========== MongoDB INSERT Operations ==========
+          - pattern: $COLLECTION.insertOne(...)
+          - pattern: $COLLECTION.insertMany(...)
+          - pattern: await $COLLECTION.insertOne(...)
+          - pattern: await $COLLECTION.insertMany(...)
+
+          # ========== MongoDB Dynamic Collection Access ==========
+          - pattern: $DB.collection($COLLECTION_NAME)
+          - pattern: await $DB.collection($COLLECTION_NAME)
+
+          # ========== S3 DELETE Operations ==========
+          - pattern: new DeleteObjectCommand(...)
+          - pattern: $S3.send(new DeleteObjectCommand(...))
+          - pattern: await $S3.send(new DeleteObjectCommand(...))
+
+          # ========== S3 WRITE Operations ==========
+          - pattern: new PutObjectCommand(...)
+          - pattern: $S3.send(new PutObjectCommand(...))
+          - pattern: await $S3.send(new PutObjectCommand(...))
+
+          # ========== Prisma DELETE Operations ==========
+          - pattern: $PRISMA.$MODEL.delete(...)
+          - pattern: $PRISMA.$MODEL.deleteMany(...)
+          - pattern: await $PRISMA.$MODEL.delete(...)
+          - pattern: await $PRISMA.$MODEL.deleteMany(...)
+
+          # ========== Prisma UPDATE Operations ==========
+          - pattern: $PRISMA.$MODEL.update(...)
+          - pattern: $PRISMA.$MODEL.updateMany(...)
+          - pattern: await $PRISMA.$MODEL.update(...)
+          - pattern: await $PRISMA.$MODEL.updateMany(...)
+
+          # ========== Prisma CREATE Operations ==========
+          - pattern: $PRISMA.$MODEL.create(...)
+          - pattern: $PRISMA.$MODEL.createMany(...)
+          - pattern: await $PRISMA.$MODEL.create(...)
+          - pattern: await $PRISMA.$MODEL.createMany(...)
+
+      # Exclude read-only operations
+      - pattern-not: $COLLECTION.findOne(...)
+      - pattern-not: $COLLECTION.find(...)
+      - pattern-not: $COLLECTION.countDocuments(...)
+      - pattern-not: $COLLECTION.aggregate(...)
+      - pattern-not: await $COLLECTION.findOne(...)
+      - pattern-not: await $COLLECTION.find(...)
+      - pattern-not: await $COLLECTION.countDocuments(...)
+      - pattern-not: await $COLLECTION.aggregate(...)
+
+      # Exclude Prisma read-only operations
+      - pattern-not: $PRISMA.$MODEL.findMany(...)
+      - pattern-not: $PRISMA.$MODEL.findUnique(...)
+      - pattern-not: $PRISMA.$MODEL.findFirst(...)
+      - pattern-not: $PRISMA.$MODEL.count(...)
+      - pattern-not: await $PRISMA.$MODEL.findMany(...)
+      - pattern-not: await $PRISMA.$MODEL.findUnique(...)
+      - pattern-not: await $PRISMA.$MODEL.findFirst(...)
+      - pattern-not: await $PRISMA.$MODEL.count(...)
+
+      # Exclude S3 read operations
+      - pattern-not: new GetObjectCommand(...)
+      - pattern-not: new ListObjectsV2Command(...)
+      - pattern-not: new HeadObjectCommand(...)

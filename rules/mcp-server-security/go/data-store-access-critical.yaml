@@ -1,0 +1,151 @@
+rules:
+  - id: mcp-data-store-access-critical
+    message: |
+      CRITICAL: This function performs write, update, or delete operations on data stores (databases, object stores, etc.).
+      In MCP tools, write/delete capabilities pose severe security risks because:
+
+      - LLMs cannot reliably enforce row-level, object-level, or field-level authorization
+      - Prompt injection can manipulate the LLM to modify or delete unintended data
+      - Write operations can lead to data corruption, privilege escalation, or data loss
+      - Unbounded access (dynamic table/collection names) amplifies the risk
+
+      This function can be abused to:
+      - Delete sensitive records or entire tables/collections
+      - Modify critical data (user roles, prices, permissions, etc.)
+      - Insert malicious or unauthorized data
+      - Exfiltrate data through write operations to attacker-controlled locations
+
+      Remediation:
+      1. Prefer read-only operations whenever possible
+      2. If write operations are necessary:
+         - Implement strict validation of all inputs
+         - Use allowlists for table/collection names (never accept dynamic names)
+         - Enforce business logic constraints (e.g., users can only modify their own data)
+         - Implement audit logging for all write operations
+         - Add confirmation prompts for destructive operations
+      3. Consider moving write operations outside of MCP tool scope
+      4. Implement additional authorization checks beyond LLM decision-making
+
+      Example secure implementation:
+      ```go
+      var ALLOWED_TABLES = []string{"user_preferences", "user_settings"}
+
+      func updateUserPreference(tableName string, userID int, key, value string) error {
+          // Validate table is in allowlist
+          found := false
+          for _, allowed := range ALLOWED_TABLES {
+              if tableName == allowed {
+                  found = true
+                  break
+              }
+          }
+          if !found {
+              return fmt.Errorf("unauthorized table access")
+          }
+
+          // Use parameterized query with fixed table name
+          query := fmt.Sprintf("UPDATE %s SET value = ? WHERE user_id = ? AND key = ?", tableName)
+          _, err := db.Exec(query, value, userID, key)
+
+          // Audit log
+          logWriteOperation(userID, tableName, "UPDATE")
+
+          return err
+      }
+      ```
+    metadata:
+      category: security
+      technology:
+        - mcp
+        - genai
+        - ai
+        - go
+      cwe:
+        - "CWE-285: Improper Authorization"
+        - "CWE-862: Missing Authorization"
+        - "CWE-94: Improper Control of Generation of Code"
+      owasp:
+        - "A01:2021 - Broken Access Control"
+        - "A03:2021 - Injection"
+      confidence: HIGH
+      impact: HIGH
+      likelihood: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://www.redhat.com/en/blog/model-context-protocol-mcp-understanding-security-risks-and-controls
+        - https://www.paloaltonetworks.com/blog/cloud-security/model-context-protocol-mcp-a-security-overview/
+        - https://owasp.org/www-project-top-10-for-large-language-model-applications/
+    severity: ERROR
+    languages:
+      - go
+    pattern-either:
+      # ========== SQL Operations (using regex to match SQL keywords) ==========
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.Exec($SQL, ...)
+              - pattern: $DB.Exec($SQL)
+              - pattern: $DB.Query($SQL, ...)
+              - pattern: $DB.Query($SQL)
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: (?i).*(DELETE|UPDATE|INSERT|DROP|ALTER|CREATE\s+TABLE|TRUNCATE).*
+
+      # ========== Dynamic Table Names with fmt.Sprintf ==========
+      - pattern: $DB.Exec(fmt.Sprintf(...), ...)
+      - pattern: $DB.Query(fmt.Sprintf(...), ...)
+
+      # ========== MongoDB DELETE Operations ==========
+      - pattern: $COLLECTION.DeleteOne(...)
+      - pattern: $COLLECTION.DeleteMany(...)
+      - pattern: $COLLECTION.Remove(...)
+
+      # ========== MongoDB UPDATE Operations ==========
+      - pattern: $COLLECTION.UpdateOne(...)
+      - pattern: $COLLECTION.UpdateMany(...)
+      - pattern: $COLLECTION.ReplaceOne(...)
+      - pattern: $COLLECTION.FindOneAndUpdate(...)
+      - pattern: $COLLECTION.FindOneAndReplace(...)
+
+      # ========== MongoDB INSERT Operations ==========
+      - pattern: $COLLECTION.InsertOne(...)
+      - pattern: $COLLECTION.InsertMany(...)
+
+      # ========== S3 DELETE Operations ==========
+      - pattern: $S3.DeleteObject(...)
+      - pattern: $S3.DeleteObjects(...)
+      - pattern: $CLIENT.DeleteObject(...)
+      - pattern: $CLIENT.DeleteObjects(...)
+
+      # ========== S3 WRITE Operations ==========
+      - pattern: $S3.PutObject(...)
+      - pattern: $S3.UploadPart(...)
+      - pattern: $CLIENT.PutObject(...)
+      - pattern: $CLIENT.UploadPart(...)
+
+      # ========== GORM DELETE Operations ==========
+      - pattern: $DB.Delete(...)
+      - pattern: $DB.Unscoped().Delete(...)
+
+      # ========== GORM UPDATE Operations ==========
+      - pattern: $DB.Update(...)
+      - pattern: $DB.Updates(...)
+      - pattern: $DB.Save(...)
+      - pattern: $MODEL.Update(...)
+      - pattern: $MODEL.Updates(...)
+
+      # ========== GORM CREATE Operations ==========
+      - pattern: $DB.Create(...)
+      - pattern: $DB.CreateInBatches(...)
+
+      # ========== DynamoDB DELETE ==========
+      - pattern: $DYNAMO.DeleteItem(...)
+      - pattern: $TABLE.DeleteItem(...)
+
+      # ========== DynamoDB UPDATE ==========
+      - pattern: $DYNAMO.UpdateItem(...)
+      - pattern: $TABLE.UpdateItem(...)
+
+      # ========== DynamoDB WRITE ==========
+      - pattern: $DYNAMO.PutItem(...)
+      - pattern: $TABLE.PutItem(...)
+      - pattern: $DYNAMO.BatchWriteItem(...)
